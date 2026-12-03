@@ -1,11 +1,18 @@
 import { useEffect, useRef } from 'react'
 import { ApiError } from './api'
 
+function revealField(element: HTMLElement) {
+  for (let details = element.closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
+    details.open = true
+  }
+  element.focus()
+  element.scrollIntoView({ block: 'center' })
+}
+
 export function validateAdminForm(form: HTMLFormElement): string | null {
   const invalid = [...form.elements].find(element => element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement ? !element.checkValidity() : false) as HTMLInputElement | undefined
   if (!invalid) return null
-  invalid.focus()
-  invalid.scrollIntoView({ block: 'center' })
+  revealField(invalid)
   invalid.reportValidity()
   const label = invalid.closest('label')?.querySelector('span')?.textContent || invalid.name
   return `${label}: ${invalid.validationMessage}`
@@ -14,8 +21,7 @@ export function validateAdminForm(form: HTMLFormElement): string | null {
 export function focusApiError(form: HTMLFormElement, error: unknown) {
   const element = error instanceof ApiError && error.field ? form.elements.namedItem(error.field) : null
   if (element instanceof HTMLElement) {
-    element.focus()
-    element.scrollIntoView({ block: 'center' })
+    revealField(element)
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
       element.setCustomValidity((error as Error).message)
       element.reportValidity()

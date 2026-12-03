@@ -1,6 +1,6 @@
 import { AdminOfferEditor } from "./AdminOfferEditor"
 import { useEffect, useState, type FormEvent } from "react"
-import { Link } from "react-router-dom"
+import { Link, useSearchParams } from "react-router-dom"
 import { api } from "./lib/api"
 import { focusApiError, validateAdminForm } from "./lib/admin-form"
 import { CategorySelect, WeeklyHoursEditor } from "./AdminWorkspace"
@@ -16,6 +16,7 @@ type Business = {
 type Offer = { id: string; business_id: string; title: string; published: boolean }
 
 export function AdminBusiness({ id, editing }: { id: string; editing: boolean }) {
+  const [params] = useSearchParams()
   const [business, setBusiness] = useState<Business | null>(null)
   const [offers, setOffers] = useState<Offer[]>([])
   const [loading, setLoading] = useState(true)
@@ -94,7 +95,8 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
       <Link className="action action-soft" to={`/admin/deals/new?businessId=${encodeURIComponent(id)}`}>Create Another Deal</Link>
     </> : <>
       <h2>{business.name}</h2>
-      {new URLSearchParams(window.location.search).get("saved") === "1" && <p role="status">Business changes saved.</p>}
+      {params.get("created") === "1" && <p className="notice notice-success" role="status">{business.name} was saved. You can create its first deal whenever you’re ready.</p>}
+      {params.get("saved") === "1" && <p role="status">Business changes saved.</p>}
       <span className={`admin-status ${business.published ? "live" : ""}`}>{business.published ? "Published" : "Hidden"}</span>
       {business.image_url && <img className="admin-business-image" src={business.image_url} alt={business.name} onError={event => { event.currentTarget.hidden = true }} />}
       <p>{business.category}</p><p>{business.description}</p>

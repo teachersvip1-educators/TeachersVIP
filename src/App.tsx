@@ -4710,14 +4710,11 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
   }
 
   const businessDraft = useBusinessDraft(userId)
+  const [savedBusiness] = useState(() => readDraft(`teachersvip:business-draft:${userId}`))
 
   const [contentLoading, setContentLoading] = useState(true)
 
-  const [hoursReset, setHoursReset] = useState(0)
-
   const [businessError, setBusinessError] = useState("")
-
-  const [businessMessage, setBusinessMessage] = useState("")
 
   const [dealError, setDealError] = useState("")
 
@@ -4871,9 +4868,10 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     event.preventDefault()
 
     const form = event.currentTarget
+    const submitter = (event.nativeEvent as SubmitEvent).submitter
+    const saveOnly = submitter instanceof HTMLButtonElement && submitter.value === "save-only"
 
     setBusinessError("")
-    setBusinessMessage("")
 
     const validation = validateAdminForm(form)
 
@@ -4889,6 +4887,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     setMessage("")
 
     const d = new FormData(form)
+    const value = (name: string) => String(d.get(name) ?? "").trim()
 
     try {
       const addedBusiness = await post<{ businessId: string }>(
@@ -4900,9 +4899,9 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
 
           description: d.get("description"),
 
-          imageUrl: d.get("imageUrl"),
+          imageUrl: value("imageUrl") || "/teachersvip-logo.png",
 
-          websiteUrl: d.get("websiteUrl") || null,
+          websiteUrl: value("websiteUrl") || null,
 
           distance: d.get("distance") || null,
 
@@ -4917,7 +4916,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                 ? false
                 : null,
 
-          address: d.get("address") || null,
+          address: value("address") || null,
 
           locationName: d.get("locationName") || "Primary location",
 
@@ -4931,21 +4930,19 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
         },
       )
 
-      form.reset()
-
       businessDraft.clear()
 
-      setHoursReset((current) => current + 1)
-
-      try {
-        sessionStorage.removeItem(draftKey)
-      } catch {
-        /* Optional storage. */
+      const id = encodeURIComponent(addedBusiness.businessId)
+      if (saveOnly) {
+        navigate(`/admin/businesses/${id}?created=1`, { replace: true })
+      } else {
+        try {
+          sessionStorage.removeItem(draftKey)
+        } catch {
+          /* Optional storage. */
+        }
+        navigate(`/admin/deals/new?businessId=${id}&created=1`, { replace: true })
       }
-
-      navigate(
-        `/admin/deals/new?businessId=${encodeURIComponent(addedBusiness.businessId)}&created=1`,
-      )
     } catch (e) {
       setBusinessError((e as Error).message)
 
@@ -5220,21 +5217,18 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
           </section>
         </>
       )}
-      {view === "add-business" && <p className="admin-empty">Step 1 of 2. Add the business here. After you save it, you go straight to creating its first deal.</p>}
       {view === "create-deal" && params.get("created") === "1" && lockedBusiness && !dealMessage && (
         <Notice kind="success">
-          {lockedBusiness.name} was added
-          {hasVerifiedLocation(lockedBusiness)
-            ? " and its address was found on the map, so in-person deals are ready to use."
-            : "."}{" "}
-          Step 2 of 2: create its first deal below, or return to Business Partners to do it later.
+          {lockedBusiness.name} was saved.{" "}
+          {hasVerifiedLocation(lockedBusiness) && "Its map location is ready for in-person deals. "}
+          Create its first deal below, or <Link to={`/admin/businesses/${encodeURIComponent(lockedBusiness.id)}`}>view the business</Link>.
         </Notice>
       )}
       <section className="admin-forms admin-single-form">
         {view === "add-business" && (
           <form
             id="business-details"
-            className="admin-card form-grid"
+            className="admin-card admin-business-create form-grid"
             ref={businessDraft.ref}
             onChange={businessDraft.save}
             noValidate
@@ -5244,108 +5238,77 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
               <Storefront size={22} />
               <div>
                 <h2>Business details</h2>
-                <p>Create the business record first.</p>
+                <p>Save the business and create its first deal whenever you’re ready.</p>
               </div>
             </div>
-            <Field
-              label="Business name"
-              name="name"
-              minLength={2}
-              maxLength={140}
-              required
-            />
-            <CategorySelect existing={businesses.map((b) => b.category)} />
+            <div className="two">
+              <Field label="Business name" name="name" minLength={2} maxLength={140} required />
+              <CategorySelect existing={businesses.map((b) => b.category)} defaultValue={savedBusiness.category || ""} />
+            </div>
             <label className="field">
               <span>Description</span>
               <textarea
                 name="description"
+                placeholder="A short description educators will see"
                 required
                 minLength={5}
                 maxLength={1000}
               />
             </label>
-            <Field
-              label="Image URL"
-              name="imageUrl"
-              placeholder="/business.jpg"
-              maxLength={500}
-              required
-            />
-            <Field label="Website URL" name="websiteUrl" type="url" />
-            <div className="two">
-              <Field label="Address" name="address" />
-              <Field
-                label="Distance label"
-                name="distance"
-                placeholder="Houston, TX"
-              />
+            <label className="field">
+              <span>Street address <small className="admin-field-optional">Optional</small></span>
+              <input name="address" maxLength={200} placeholder="Street, city, state and ZIP" aria-describedby="business-address-help" />
+              <small id="business-address-help" className="field-note">Enter an address now to look up its map location for in-person deals.</small>
+            </label>
+            <div className="admin-business-options" aria-label="Optional business details" role="group">
+              <details className="admin-business-option">
+                <summary>Website and image <CaretDown size={16} aria-hidden="true" /></summary>
+                <div className="admin-business-option-fields">
+                  <div className="two">
+                    <Field label="Website URL" name="websiteUrl" type="url" placeholder="https://example.com" />
+                    <Field label="Image URL" name="imageUrl" placeholder="https://example.com/photo.jpg" maxLength={500} />
+                  </div>
+                  <small className="field-note">A TeachersVIP image is used until you add one.</small>
+                </div>
+              </details>
+              <details className="admin-business-option">
+                <summary>Location settings <CaretDown size={16} aria-hidden="true" /></summary>
+                <div className="admin-business-option-fields">
+                  <div className="two">
+                    <Field label="Location name" name="locationName" defaultValue="Primary location" maxLength={140} required />
+                    <Field label="Time zone" name="timezone" defaultValue="America/Chicago" required />
+                  </div>
+                  <Field label="Display location" name="distance" placeholder="e.g. Houston, TX" maxLength={120} />
+                  <p className="field-note">If address lookup fails, enter both coordinates from your map. The radius controls how close educators must be to activate a deal.</p>
+                  <div className="three">
+                    <Field label="Latitude" name="latitude" type="number" min={-90} max={90} step="any" />
+                    <Field label="Longitude" name="longitude" type="number" min={-180} max={180} step="any" />
+                    <Field label="Radius (meters)" name="radiusMeters" type="number" min={25} max={5000} defaultValue="150" required />
+                  </div>
+                </div>
+              </details>
+              <details className="admin-business-option">
+                <summary>Opening hours <CaretDown size={16} aria-hidden="true" /></summary>
+                <div className="admin-business-option-fields">
+                  <WeeklyHoursEditor
+                    initial={savedBusiness.openingHours ?? "null"}
+                    initialTimezone={savedBusiness.timezone}
+                    onChange={businessDraft.save}
+                  />
+                </div>
+              </details>
             </div>
-            <div className="two">
-              <Field
-                label="Location name"
-                name="locationName"
-                defaultValue="Primary location"
-                required
-              />
-              <Field
-                label="Timezone"
-                name="timezone"
-                defaultValue="America/Chicago"
-                required
-              />
+            <div className="admin-business-save">
+              {businessError && <Notice kind="error">{businessError}</Notice>}
+              <div className="admin-business-save-actions">
+                <button className="action action-gold" type="submit" disabled={busy}>
+                  {busy ? "Saving…" : "Save & Create Deal"} <ArrowRight size={17} aria-hidden="true" />
+                </button>
+                <button className="action action-soft" type="submit" value="save-only" disabled={busy}>
+                  Save Business Only
+                </button>
+              </div>
             </div>
-            <div className="three">
-              <Field
-                label="Latitude (optional)"
-                name="latitude"
-                type="number"
-                min={-90}
-                max={90}
-                step="any"
-              />
-              <Field
-                label="Longitude (optional)"
-                name="longitude"
-                type="number"
-                min={-180}
-                max={180}
-                step="any"
-              />
-              <Field
-                label="Radius (meters)"
-                name="radiusMeters"
-                type="number"
-                min={25}
-                max={5000}
-                defaultValue="150"
-                required
-              />
-            </div>
-            <small className="field-note">
-              In-person deals need a map position so educators can be verified on
-              site. Enter the full street address and leave latitude and
-              longitude blank: they are looked up from the address when you
-              save. If the address cannot be found you will be told on the next
-              step, and can enter both numbers yourself (in Google Maps,
-              right-click the spot and copy the two numbers shown).
-            </small>
-            <WeeklyHoursEditor
-              key={`business-hours-${hoursReset}`}
-              initial={
-                readDraft(`teachersvip:business-draft:${userId}`).openingHours
-              }
-              initialTimezone={
-                readDraft(`teachersvip:business-draft:${userId}`).timezone
-              }
-              onChange={businessDraft.save}
-            />
-            {businessError && <Notice kind="error">{businessError}</Notice>}
-            {businessMessage && (
-              <Notice kind="success">{businessMessage}</Notice>
-            )}
-            <Button type="submit" disabled={busy}>
-              {busy ? "Saving…" : "Save Business and Continue"}
-            </Button>
           </form>
         )}
         {view === "create-deal" && (

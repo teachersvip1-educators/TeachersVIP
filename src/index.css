@@ -675,6 +675,24 @@ h1, h2 { font-family: Oswald, sans-serif; }
 .admin-home-tile p { margin: 7px 0 0; color: #526174; font-size: 12px; line-height: 1.5; }
 .admin-home-tile > svg { align-self: center; }
 .admin-single-form { grid-template-columns: minmax(0,1fr) !important; max-width: 880px; }
+.admin-business-create { border: 1px solid #e2e8f0; }
+.admin-business-create textarea { min-height: 92px; }
+.admin-business-create .admin-field-optional { margin-left: 4px; color: #64748b; font-size: 11px; font-weight: 500; }
+.admin-business-options { border: 1px solid #e2e8f0; border-radius: 14px; }
+.admin-business-option + .admin-business-option { border-top: 1px solid #e2e8f0; }
+.admin-business-option > summary { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 15px; color: #1e293b; font-size: 13px; font-weight: 700; cursor: pointer; list-style: none; }
+.admin-business-option > summary::-webkit-details-marker { display: none; }
+.admin-business-option > summary:focus-visible { outline: 2px solid #8b6915; outline-offset: -3px; border-radius: 8px; }
+.admin-business-option > summary svg { flex: none; color: #755a10; }
+.admin-business-option[open] > summary svg { transform: rotate(180deg); }
+.admin-business-option-fields { display: grid; gap: 12px; padding: 2px 15px 15px; }
+.admin-business-option-fields > .field-note { margin: 0; }
+.admin-business-save { display: grid; gap: 12px; padding-top: 6px; }
+.admin-business-save-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.admin-business-save-actions .action { width: auto; gap: 8px; }
+@container (max-width: 440px) {
+  .admin-business-save-actions .action { width: 100%; }
+}
 .admin-hours-editor { padding: 17px; background: #f5f8fb; border: 1px solid #dce5ef; border-radius: 12px; display: grid; gap: 13px; }
 .admin-hours-editor p { margin: 0; }
 .admin-hours-editor .check { align-items: center; }
