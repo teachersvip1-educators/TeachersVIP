@@ -36,6 +36,7 @@ import { rsvpConfirmationEmail } from "./emails/rsvp-confirmation.js"
 import { normalizeUsCity } from "../shared/us-city.js"
 import { isValidTimezone, withOpeningStatus } from "../shared/business-hours.js"
 import { DEFAULT_DISCOVER_MARKET, DISCOVER_MARKETS, LEGACY_DISCOVER_MARKET, findDiscoverMarket } from "../shared/discover-markets.js"
+import { PUBLIC_OFFERS, publicOfferPreviews, publicOffersForMarket } from "./public-offers.js"
 
 const hoursIntervalSchema = z.object({
   open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -2784,8 +2785,10 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       AND (d.id<>'batters-brunch-grand-opening' OR s.submitted_at >= TIMESTAMPTZ '2026-11-06 07:58:07+00')
   ) END AS confirmed_rsvp_count`
 
+  const canReadOfferDetails = (user: UserRow | null | undefined) =>
+    Boolean(user && (user.educator_verified_at || user.is_demo || isSuperadmin(user)))
+
   app.get("/api/deals", async (request, reply) => {
-    blockManualReview(request)
     const query = parse(
       z.object({
         q: z.string().optional(),
@@ -2796,34 +2799,50 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       }),
       request.query,
     )
-    const userId = request.currentUser?.id ?? null
+    const showDetails = canReadOfferDetails(request.currentUser)
+    const details = showDetails ? `,
+      d.description,d.restrictions,d.estimated_savings_cents,d.featured,d.starts_at,d.ends_at,d.usage_limit_count,d.usage_limit_period,d.redemption_method AS "redemptionMethod",d.cta_type,d.event_name,
+      b.description business_description,b.website_url,b.distance,b.hours,b.is_open,b.opening_hours,b.hours_timezone,b.address,b.latitude,b.longitude,
+      EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$6) saved,
+      EXISTS(SELECT 1 FROM deal_activations a WHERE a.deal_id=d.id AND a.user_id=$6 AND a.outcome='successful') used` : ""
     const result = await db.query(
-      `SELECT d.id,d.title,d.description,d.channel,d.category,d.restrictions,d.estimated_savings_cents,d.featured,d.sponsored,d.giveaway,d.starts_at,d.ends_at,d.usage_limit_count,d.usage_limit_period,d.redemption_method AS "redemptionMethod",
-      d.cta_type,d.event_name,${confirmedRsvpCount},
-      b.id business_id,b.name business_name,b.description business_description,COALESCE(d.image_url,b.image_url) image_url,b.website_url,b.distance,b.hours,b.is_open,b.opening_hours,b.hours_timezone,b.address,b.latitude,b.longitude,
-      EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$1) saved,
-      EXISTS(SELECT 1 FROM deal_activations a WHERE a.deal_id=d.id AND a.user_id=$1 AND a.outcome='successful') used
+      `SELECT d.id,d.title,d.channel,d.category,d.market_id,d.sponsored,d.giveaway,${confirmedRsvpCount},
+      b.id business_id,b.name business_name,COALESCE(d.image_url,b.image_url) image_url${details}
       FROM deals d JOIN businesses b ON b.id=d.business_id
-      WHERE d.published AND b.published AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now()) AND ($2::text IS NULL OR d.category=$2) AND ($3::text IS NULL OR d.channel=$3)
-      AND ($4::text IS NULL OR d.title ILIKE '%'||$4||'%' OR b.name ILIKE '%'||$4||'%')
-      AND (NOT $5::boolean OR EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$1))
-      AND ($6::text IS NULL OR d.market_id=$6)
+      WHERE d.published AND b.published AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())
+      AND ($1::text IS NULL OR d.category=$1) AND ($2::text IS NULL OR d.channel=$2)
+      AND ($3::text IS NULL OR d.title ILIKE '%'||$3||'%' OR b.name ILIKE '%'||$3||'%')
+      AND ($4::text IS NULL OR d.market_id=$4)
+      AND (NOT $5::boolean${showDetails ? " OR EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$6)" : ""})
       ORDER BY d.featured DESC,d.sponsored DESC,b.name`,
       [
-        userId,
         query.category ?? null,
         query.channel ?? null,
         query.q ?? null,
-        query.saved ?? false,
         query.market ?? null,
+        query.saved ?? false,
+        ...(showDetails ? [request.currentUser!.id] : []),
       ],
     )
-    return reply.header("Cache-Control", "no-store").send({ deals: result.rows.map(withOpeningStatus) })
+    const publicOffers = showDetails
+      ? (query.market ? publicOffersForMarket(query.market) : PUBLIC_OFFERS)
+      : publicOfferPreviews(query.market)
+    return reply.header("Cache-Control", "no-store").send({
+      deals: showDetails ? result.rows.map(withOpeningStatus) : result.rows,
+      publicOffers: query.saved ? [] : publicOffers,
+    })
   })
 
   app.get("/api/deals/:id", async (request, reply) => {
-    blockManualReview(request)
+    reply.header("Cache-Control", "no-store")
+    const user = requireUser(request)
+    if (!canReadOfferDetails(user))
+      return reply.code(403).send({ error: "Educator verification required" })
+
     const { id } = parse(z.object({ id: z.string() }), request.params)
+    const publicOffer = PUBLIC_OFFERS.find((offer) => `public-${offer.id}` === id)
+    if (publicOffer) return { publicOffer }
+
     const result = await db.query(
       `SELECT d.id,d.title,d.description,d.channel,d.category,d.restrictions,d.estimated_savings_cents,d.featured,d.sponsored,d.giveaway,d.starts_at,d.ends_at,d.usage_limit_count,d.usage_limit_period,d.redemption_method AS "redemptionMethod",
       d.cta_type,d.event_name,d.event_date_time,d.event_location,${confirmedRsvpCount},
@@ -2833,11 +2852,11 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       COALESCE((SELECT json_agg(json_build_object('id',bl.id,'name',bl.location_name,'address',COALESCE(bl.address,b.address),'latitude',bl.latitude,'longitude',bl.longitude,'radiusMeters',bl.geofence_radius_m,'timezone',bl.timezone) ORDER BY bl.location_name,bl.id)
         FROM deal_locations dl JOIN business_locations bl ON bl.id=dl.business_location_id WHERE dl.deal_id=d.id AND bl.active),'[]'::json) locations
       FROM deals d JOIN businesses b ON b.id=d.business_id WHERE d.id=$1 AND d.published AND b.published AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())`,
-      [id, request.currentUser?.id ?? null],
+      [id, user.id],
     )
     if (!result.rows[0])
       return reply.code(404).send({ error: "Deal not found." })
-    return reply.header("Cache-Control", "no-store").send({ deal: withOpeningStatus(result.rows[0]) })
+    return { deal: withOpeningStatus(result.rows[0]) }
   })
 
   app.post(

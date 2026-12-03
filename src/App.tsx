@@ -3,7 +3,7 @@ import { AdminApprovedEducators } from "./AdminEducators"
 import Catering, { AdminCatering } from "./Catering"
 import UpcomingPartners, { upcomingPartnersFor } from "./UpcomingPartners"
 import PublicOfferCard, { PublicOfferDetails } from "./PublicOffer"
-import { PUBLIC_OFFERS, publicOffersForMarket } from "./public-offers"
+import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer"
 import {
   useCallback,
   useEffect,
@@ -107,6 +107,7 @@ import { withOpeningStatus, type WeeklyHours } from "../shared/business-hours"
 import {
   DEFAULT_DISCOVER_MARKET,
   DISCOVER_MARKETS,
+  findDiscoverMarket,
   type DiscoverMarket,
 } from "../shared/discover-markets"
 import { normalizeUsCity } from "../shared/us-city"
@@ -277,6 +278,9 @@ type Deal = {
   used?: boolean
 }
 
+type DiscoverDeal = Pick<Deal, "id" | "title" | "channel" | "category" | "sponsored" | "giveaway" | "business_id" | "business_name" | "image_url" | "confirmed_rsvp_count"> &
+  Partial<Deal> & { market_id?: string }
+
 type Card = {
   member_id: string
 
@@ -341,9 +345,17 @@ const DISCOVER_PRIORITY: Record<string, number> = {
   "cafe-101": 1,
 }
 
-const discoverRank = (deal: Deal) =>
+const discoverRank = (deal: DiscoverDeal) =>
   DISCOVER_PRIORITY[deal.business_id] ??
   (["Dining", "Coffee"].includes(deal.category) ? 2 : 3)
+
+function discoverCategory(deal: DiscoverDeal) {
+  if (deal.giveaway) return "Win"
+  if (deal.channel === "online") return "Online"
+  if (["Dining", "Coffee"].includes(deal.category)) return "Food & Drink"
+  if (deal.category === "Retail") return "Shopping"
+  return deal.category
+}
 
 function Logo({
   light = false,
@@ -363,14 +375,15 @@ function Logo({
   )
 }
 
-function PublicHeader() {
+function PublicHeader({ verificationPending = false }: { verificationPending?: boolean }) {
   return (
     <header className="public-header">
       <Logo light to="/" />
       <nav aria-label="Public navigation">
         <Link to="/partner">For Businesses</Link>
-        <Link className="public-sign-in" to="/sign-in">
-          Sign In
+        <Link to="/deals">Browse Offers</Link>
+        <Link className="public-sign-in" to={verificationPending ? "/verify" : "/sign-in"}>
+          {verificationPending ? "Verify Account" : "Sign In"}
         </Link>
       </nav>
     </header>
@@ -378,10 +391,10 @@ function PublicHeader() {
 }
 
 function PublicHome() {
-  const [offers, setOffers] = useState<Deal[]>([])
+  const [offers, setOffers] = useState<DiscoverDeal[]>([])
   useEffect(() => {
     let active = true
-    api<{ deals: Deal[] }>('/deals').then(result => {
+    api<{ deals: DiscoverDeal[] }>('/deals').then(result => {
       if (!active) return
       const rsvpOffer = result.deals.find(offer => offer.confirmed_rsvp_count != null)
       setOffers(rsvpOffer
@@ -402,11 +415,11 @@ function PublicHome() {
             appreciate educators.
           </p>
           <div className="public-hero-actions">
-            <Link className="public-primary" to="/create-account">
-              Join Free <ArrowRight size={18} weight="bold" />
+            <Link className="public-primary" to="/deals">
+              Browse Offers <ArrowRight size={18} weight="bold" />
             </Link>
-            <Link className="public-secondary" to="/sign-in">
-              Sign In
+            <Link className="public-secondary" to="/create-account">
+              Join Free
             </Link>
           </div>
           <Link className="public-business-link" to="/partner">
@@ -469,7 +482,7 @@ function PublicHome() {
         <div className="about-pillars">
           <Link
             className="about-pillar"
-            to="/create-account"
+            to="/deals"
             aria-label="Educator Membership: explore exclusive educator offers"
           >
             <span>01</span>
@@ -1584,7 +1597,7 @@ function Register({ refresh }: { refresh: RefreshSession }) {
           required
         />
         <p className="notice">
-          We’ll email a verification link. Approved work email domains are verified automatically; personal or unrecognized domains need educator review. {returnTo.startsWith('/deals/') ? 'After approval, you’ll return to this event to confirm your RSVP.' : 'After approval, you’ll go to your digital card.'}
+          We’ll email a verification link. Approved work email domains are verified automatically; personal or unrecognized domains need educator review. {returnTo.startsWith('/deals/') ? 'After approval, you’ll return to the offer you selected.' : 'After approval, you’ll go to your digital card.'}
         </p>
         <PersonalOffersEmail />
         <label className="field">
@@ -1613,7 +1626,7 @@ function Register({ refresh }: { refresh: RefreshSession }) {
           minLength={8}
         />
         {error && <Notice kind="error">{error}</Notice>}
-        {existingAccount && <Link className="back-link" to={`/sign-in?returnTo=${encodeURIComponent(returnTo)}`}>Sign in to continue with this {returnTo.startsWith('/deals/') ? 'event' : 'account'}</Link>}
+        {existingAccount && <Link className="back-link" to={`/sign-in?returnTo=${encodeURIComponent(returnTo)}`}>Sign in to continue with this {returnTo.startsWith('/deals/') ? 'offer' : 'account'}</Link>}
         <Button type="submit" disabled={busy}>
           {busy ? "Creating account…" : "Join Free"}
         </Button>
@@ -1741,6 +1754,7 @@ function requestedMemberDestination(search: string) {
 
 function SignIn({ refresh }: { refresh: RefreshSession }) {
   const returnTo = requestedMemberDestination(useLocation().search)
+  const viewingOffer = returnTo?.startsWith("/deals/")
   const navigate = useNavigate(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false)
@@ -1761,7 +1775,12 @@ function SignIn({ refresh }: { refresh: RefreshSession }) {
 
       const nextUser = await refresh()
 
-      navigate(nextUser?.is_demo ? '/deals' : nextUser?.verified ? (returnTo || pendingOfferDestination()) : `/verify?returnTo=${encodeURIComponent(returnTo || '/vip-card')}`)
+      const destination = nextUser?.is_demo
+        ? (viewingOffer && returnTo ? returnTo : "/deals")
+        : nextUser?.verified || nextUser?.is_superadmin
+          ? (returnTo || pendingOfferDestination())
+          : `/verify?returnTo=${encodeURIComponent(returnTo || '/vip-card')}`
+      navigate(destination, { replace: Boolean(returnTo) })
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -1771,8 +1790,8 @@ function SignIn({ refresh }: { refresh: RefreshSession }) {
 
   return (
     <AuthFrame
-      title="Welcome Back"
-      intro="Sign in to your TeachersVIP account."
+      title={viewingOffer ? "Sign in to view this offer" : "Welcome Back"}
+      intro={viewingOffer ? "You’ll return to this offer after signing in." : "Sign in to your TeachersVIP account."}
     >
       <form className="form-grid" onSubmit={submit}>
         <Field label="Email address" name="email" type="email" required />
@@ -1788,6 +1807,7 @@ function SignIn({ refresh }: { refresh: RefreshSession }) {
       <p className="switch">
         New to TeachersVIP? <Link to={`/create-account?returnTo=${encodeURIComponent(returnTo || '/vip-card')}`}>Create Account</Link>
       </p>
+      {viewingOffer && <Link className="back-link" to="/deals">Back to offers</Link>}
     </AuthFrame>
   )
 }
@@ -1988,7 +2008,7 @@ function Verify({
           navigate(returnTo, { replace: true })
         } else {
           setMessage(
-            `Your email is verified. Educator approval is pending. We’ll take you to ${returnTo.startsWith('/deals/') ? 'the event so you can confirm your RSVP' : returnTo === '/vip-card' ? 'your digital card' : 'your requested page'} when it’s approved.`,
+            `Your email is verified. Educator approval is pending. We’ll take you to ${returnTo.startsWith('/deals/') ? 'your selected offer' : returnTo === '/vip-card' ? 'your digital card' : 'your requested page'} when it’s approved.`,
           )
           navigate(`/verify?returnTo=${encodeURIComponent(returnTo)}`, { replace: true })
         }
@@ -2038,7 +2058,7 @@ function Verify({
             <>
               Your email ownership is confirmed for{" "}
               <strong>{user.work_email || user.personal_email}</strong>. Your
-              educator eligibility is in manual review. We’ll take you to {returnTo.startsWith('/deals/') ? 'your event so you can confirm your RSVP' : returnTo === '/vip-card' ? 'your digital educator card' : 'your requested page'} as soon as it’s approved. Until then, event RSVPs and educator offers are locked.
+              educator eligibility is in manual review. We’ll take you to {returnTo.startsWith('/deals/') ? 'your selected offer' : returnTo === '/vip-card' ? 'your digital educator card' : 'your requested page'} as soon as it’s approved. Until then, event RSVPs and educator offers are locked.
             </>
           ) : user.verification_status === "rejected" ? (
             <>
@@ -2347,14 +2367,15 @@ function DealCard({
 
   onReview,
 }: {
-  deal: Deal
+  deal: DiscoverDeal
 
-  onSave: (deal: Deal) => void
+  onSave?: () => void
   readOnly?: boolean
 
-  onReview: (deal: Deal) => void
+  onReview?: () => void
 }) {
   const isOpen = useOpeningStatus(deal)
+  const preview = !onReview
   const showInterestLabel =
     isInterestCta(deal.cta_type) &&
     !(deal.cta_type === "rsvp" && /\brsvp\b/i.test(deal.title))
@@ -2402,19 +2423,19 @@ function DealCard({
             </span>
           )}
           <RsvpCountBadge count={deal.confirmed_rsvp_count} />
-          <p>
+          {!preview && <p>
             {deal.used
               ? "Previously activated. Check the offer limits before using it again."
               : deal.giveaway
                 ? "Enter for chances to win free meals, experiences, gift cards, and more."
                 : deal.description}
-          </p>
+          </p>}
           <div className="deal-meta">
             {deal.channel === "in_person" ? (
               <>
                 <span>
                   <MapPin size={15} weight="fill" />
-                  {deal.distance || deal.address || "Local offer"}
+                  {deal.distance || deal.address || findDiscoverMarket(deal.market_id)?.label || "Local offer"}
                 </span>
                 {(deal.hours || deal.opening_hours) && (
                   <span className={isOpen === false ? "closed" : "open"}>
@@ -2435,41 +2456,44 @@ function DealCard({
             )}
           </div>
         </div>
+        {preview && <span className="deal-preview-action">See more <ArrowRight size={14} aria-hidden="true" /></span>}
       </Link>
-      <button className="deal-review-link" onClick={() => onReview(deal)}>
+      {onReview && <button className="deal-review-link" onClick={onReview}>
         <Star size={14} /> Reviews & feedback
-      </button>
-      <button
+      </button>}
+      {onSave && <button
         className={`save ${deal.saved ? "saved" : ""}`}
         aria-label={deal.saved ? "Remove saved deal" : "Save deal"}
         disabled={readOnly}
         title={readOnly ? 'Saving offers is unavailable in demo preview' : undefined}
-        onClick={() => onSave(deal)}
+        onClick={onSave}
       >
         <Heart size={20} weight={deal.saved ? "fill" : "regular"} />
-      </button>
+      </button>}
     </article>
   )
 }
 
 const DISCOVER_MARKET_STORAGE_KEY = "teachersvip-discover-market"
 
-function Discover({ user }: { user: SessionUser }) {
+function Discover({ user }: { user: SessionUser | null }) {
+  const storageKey = user ? DISCOVER_MARKET_STORAGE_KEY : `${DISCOVER_MARKET_STORAGE_KEY}-preview`
+  const defaultMarket = user ? DEFAULT_DISCOVER_MARKET : null
   const [market, setMarket] = useState(() => {
     try {
-      const savedMarket = localStorage.getItem(DISCOVER_MARKET_STORAGE_KEY)
-      return DISCOVER_MARKETS.find(market => market.id === savedMarket) ?? DEFAULT_DISCOVER_MARKET
+      const savedMarket = localStorage.getItem(storageKey)
+      return DISCOVER_MARKETS.find(market => market.id === savedMarket) ?? defaultMarket
     } catch {
-      return DEFAULT_DISCOVER_MARKET
+      return defaultMarket
     }
   })
 
   const chooseMarket = (id: string) => {
-    const next = DISCOVER_MARKETS.find(market => market.id === id)
-    if (!next) return
+    const next = DISCOVER_MARKETS.find(market => market.id === id) ?? defaultMarket
     setMarket(next)
     try {
-      localStorage.setItem(DISCOVER_MARKET_STORAGE_KEY, next.id)
+      if (next) localStorage.setItem(storageKey, next.id)
+      else localStorage.removeItem(storageKey)
     } catch {
       // Browsing still works when storage is unavailable.
     }
@@ -2484,32 +2508,34 @@ function Discover({ user }: { user: SessionUser }) {
             <br />
             Save more.
           </h2>
-          <p>Browse in-person and online offers made for educators.</p>
+          <p>{user ? "Browse in-person and online offers made for educators." : "Browse educator offers and sign in to see the details."}</p>
         </div>
       </section>
       <label className="discover-market-picker">
         <MapPin size={20} aria-hidden="true" />
-        <span aria-hidden="true">Exploring <strong>{market.label}</strong></span>
+        <span aria-hidden="true">Exploring <strong>{market?.label ?? "All locations"}</strong></span>
         <CaretDown size={16} aria-hidden="true" />
         <select
           aria-label="Discover market"
-          value={market.id}
+          value={market?.id ?? ""}
           onChange={(event) => chooseMarket(event.target.value)}
         >
+          {!user && <option value="">All locations</option>}
           {DISCOVER_MARKETS.map(({ id, label }) => (
             <option key={id} value={id}>{label}</option>
           ))}
         </select>
       </label>
-      <MarketDeals key={market.id} market={market} user={user} />
+      <MarketDeals key={market?.id ?? "all"} market={market} user={user} />
     </Page>
   )
 }
 
-function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUser }) {
+function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: SessionUser | null }) {
   const navigate = useNavigate()
 
-  const [deals, setDeals] = useState<Deal[]>([]),
+  const [deals, setDeals] = useState<DiscoverDeal[]>([]),
+    [publicOffers, setPublicOffers] = useState<(PublicOfferPreview | PublicOffer)[]>([]),
     [q, setQ] = useState(""),
     [category, setCategory] = useState("All"),
     [loadError, setLoadError] = useState(""),
@@ -2518,10 +2544,13 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
 
   useEffect(() => {
     const controller = new AbortController()
-    void api<{ deals: Deal[] }>(`/deals?market=${encodeURIComponent(market.id)}`, { signal: controller.signal })
+    const endpoint = market ? `/deals?market=${encodeURIComponent(market.id)}` : "/deals"
+    void api<{ deals: DiscoverDeal[]; publicOffers: (PublicOfferPreview | PublicOffer)[] }>(endpoint, { signal: controller.signal })
       .then((r) => {
         if (controller.signal.aborted) return
         setDeals(r.deals)
+        setPublicOffers(r.publicOffers)
+        if (!user) return
         for (const deal of r.deals) {
           void post("/analytics/events", {
             eventType: "business_listing_view",
@@ -2534,10 +2563,9 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
       .catch((e) => { if (!controller.signal.aborted) setLoadError(e.message) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [market.id])
+  }, [market, user])
 
   const search = q.toLowerCase()
-  const publicOffers = publicOffersForMarket(market.id)
   const shownPublicOffers = publicOffers.filter((offer) =>
     (category === "All" || offer.category === category) &&
     `${offer.title} ${offer.businessName} ${offer.location}`.toLowerCase().includes(search)
@@ -2559,33 +2587,22 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
 
       "Win",
     ],
-    shown = deals.filter((d) => {
-      const mapped = d.giveaway
-        ? "Win"
-        : d.channel === "online"
-          ? "Online"
-          : ["Dining", "Coffee"].includes(d.category)
-            ? "Food & Drink"
-            : d.category === "Retail"
-              ? "Shopping"
-              : d.category
-
-      return (
-        (category === "All" || mapped === category) &&
-        `${d.title} ${d.business_name}`.toLowerCase().includes(search)
-      )
-    }),
+    shown = deals.filter((d) =>
+      (category === "All" || discoverCategory(d) === category) &&
+      `${d.title} ${d.business_name}`.toLowerCase().includes(search)
+    ),
     orderedDeals = [...shown].sort((a, b) => discoverRank(a) - discoverRank(b)),
     activeDeals = orderedDeals.filter((d) => !d.used),
     activatedDeals = orderedDeals.filter((d) => d.used)
 
   const loaded = !loading && !loadError
   const upcomingCount = upcomingPartnersFor(category, q).length
-  const comingSoon = loaded && !deals.length && !publicOffers.length && market.id !== DEFAULT_DISCOVER_MARKET.id
+  const comingSoon = loaded && !deals.length && !publicOffers.length && market !== null && market.id !== DEFAULT_DISCOVER_MARKET.id
+  const marketLabel = market ? ` in ${market.name}` : ""
   const availableCount = activeDeals.length + shownPublicOffers.length
   const hasDeals = deals.length > 0 || publicOffers.length > 0
 
-  const toggle = async (deal: Deal) => {
+  const toggle = async (deal: DiscoverDeal) => {
     try {
       deal.saved
         ? await del(`/deals/${deal.id}/save`)
@@ -2612,11 +2629,12 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
           />
         </label>
         <div className="chips">
-          {categories.map((c) => c === "Catering" ? (
+          {categories.filter((c) => user || c !== "Catering").map((c) => c === "Catering" && market ? (
             <Link className="catering-category-link" key={c} to={`/catering?market=${encodeURIComponent(market.id)}`}>Catering <ArrowRight size={14} aria-hidden="true" /></Link>
           ) : (
             <button
               className={category === c ? "active" : ""}
+              aria-pressed={category === c}
               key={c}
               onClick={() => setCategory(c)}
             >
@@ -2633,7 +2651,7 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
           {availableCount > 0 && (
             <section className="deal-section" aria-labelledby="available-deals">
               <div className="section-heading">
-                <h2 id="available-deals">Available Deals in {market.name}</h2>
+                <h2 id="available-deals">Available Deals{marketLabel}</h2>
                 <span>{availableCount}</span>
               </div>
               <section className="deal-grid">
@@ -2641,14 +2659,12 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
                   <DealCard
                     key={d.id}
                     deal={d}
-                    onSave={toggle}
-                    readOnly={user.is_demo}
-                    onReview={(deal) =>
-                      navigate(`/deals/${deal.id}#business-reviews`)
-                    }
+                    onSave={user ? () => void toggle(d) : undefined}
+                    readOnly={user?.is_demo}
+                    onReview={user ? () => navigate(`/deals/${d.id}#business-reviews`) : undefined}
                   />
                 ))}
-                {shownPublicOffers.map((offer) => <PublicOfferCard key={offer.id} offer={offer} />)}
+                {shownPublicOffers.map((offer) => <PublicOfferCard key={offer.id} offer={offer} preview={!user} />)}
               </section>
             </section>
           )}
@@ -2663,11 +2679,9 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
                   <DealCard
                     key={d.id}
                     deal={d}
-                    onSave={toggle}
-                    readOnly={user.is_demo}
-                    onReview={(deal) =>
-                      navigate(`/deals/${deal.id}#business-reviews`)
-                    }
+                    onSave={user ? () => void toggle(d) : undefined}
+                    readOnly={user?.is_demo}
+                    onReview={user ? () => navigate(`/deals/${d.id}#business-reviews`) : undefined}
                   />
                 ))}
               </section>
@@ -2678,14 +2692,14 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
       <UpcomingPartners category={category} search={q} />
       {loaded && !comingSoon && !shown.length && !shownPublicOffers.length && !upcomingCount && (
         <Empty
-          title={hasDeals ? "No matching deals" : `No deals available in ${market.name}`}
+          title={hasDeals ? "No matching deals" : `No deals available${marketLabel}`}
           text={hasDeals ? "Try a different search or category." : "Check back for new offers."}
         />
       )}
-      {loaded && (comingSoon || !user.is_demo) && (
+      {loaded && market && (comingSoon || (user && !user.is_demo)) && (
         <AnimatedSurface className="launch-panel">
           {comingSoon && <h2>Coming Soon in {market.name}</h2>}
-          {user.is_demo ? (
+          {!user || user.is_demo ? (
             <p>Local deals and events will appear here when available.</p>
           ) : (
             <CityAlert
@@ -2694,10 +2708,10 @@ function MarketDeals({ market, user }: { market: DiscoverMarket; user: SessionUs
               comingSoon={comingSoon}
             />
           )}
-          {comingSoon && !user.is_demo && <SuggestBusiness market={market} />}
+          {comingSoon && user && !user.is_demo && <SuggestBusiness market={market} />}
         </AnimatedSurface>
       )}
-      {loaded && !comingSoon && !user.is_demo && <SuggestBusiness market={market} />}
+      {loaded && market && !comingSoon && user && !user.is_demo && <SuggestBusiness market={market} />}
     </>
   )
 }
@@ -3021,22 +3035,10 @@ function BusinessReviews({
   )
 }
 
-function DealDetail({ user }: { user: SessionUser | null }) {
-  const { id } = useParams()
-  const publicOffer = PUBLIC_OFFERS.find((offer) => `public-${offer.id}` === id)
-  if (publicOffer) {
-    return (
-      <Page title={publicOffer.businessName}>
-        <PublicOfferDetails offer={publicOffer} />
-      </Page>
-    )
-  }
-  return <ActivationDealDetail user={user} />
-}
-
-function ActivationDealDetail({ user }: { user: SessionUser | null }) {
+function DealDetail({ user }: { user: SessionUser }) {
   const { id } = useParams(),
     [deal, setDeal] = useState<Deal | null>(null),
+    [publicOffer, setPublicOffer] = useState<PublicOffer | null>(null),
     [locationId, setLocationId] = useState(""),
     [activation, setActivation] = useState<Activation | null>(null),
     [remaining, setRemaining] = useState(""),
@@ -3053,6 +3055,7 @@ function ActivationDealDetail({ user }: { user: SessionUser | null }) {
 
   useEffect(() => {
     setDeal(null)
+    setPublicOffer(null)
     setActivation(null)
     setError("")
     setBusy(false)
@@ -3089,9 +3092,14 @@ function ActivationDealDetail({ user }: { user: SessionUser | null }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    api<{ deal: Deal }>(`/deals/${id}`, { signal: controller.signal })
+    api<{ deal: Deal } | { publicOffer: PublicOffer }>(`/deals/${encodeURIComponent(id!)}`, { signal: controller.signal })
 
       .then((result) => {
+        if (controller.signal.aborted) return
+        if ("publicOffer" in result) {
+          setPublicOffer(result.publicOffer)
+          return
+        }
         setDeal(result.deal)
 
         setLocationId(result.deal.locations?.[0]?.id || "")
@@ -3140,6 +3148,13 @@ function ActivationDealDetail({ user }: { user: SessionUser | null }) {
 
     return () => window.clearInterval(timer)
   }, [activation?.expiresAt])
+
+  if (publicOffer)
+    return (
+      <Page title={publicOffer.businessName} action={<Link className="back-link" to="/deals">Back to deals</Link>}>
+        <PublicOfferDetails offer={publicOffer} />
+      </Page>
+    )
 
   if (error && !deal)
     return (
@@ -3482,26 +3497,17 @@ function ActivationDealDetail({ user }: { user: SessionUser | null }) {
             </section>
           ) : (
             <div className="flow-actions">
-              <div className={`deal-sticky-action${user ? "" : " deal-sticky-action-guest"}`}>
-                {user ? (
-                  <Button
-                    disabled={!user.verified || busy}
-                    onClick={() => void activate()}
-                  >
-                    {busy
-                      ? deal.channel === "online"
-                        ? "Preparing offer…"
-                        : "Checking your location…"
-                      : "Use Deal"}
-                  </Button>
-                ) : (
-                  <Link
-                    className="action action-gold"
-                    to={`/sign-in?returnTo=${encodeURIComponent(`/deals/${deal.id}`)}`}
-                  >
-                    Sign In to Use Deal
-                  </Link>
-                )}
+              <div className="deal-sticky-action">
+                <Button
+                  disabled={!user.verified || busy}
+                  onClick={() => void activate()}
+                >
+                  {busy
+                    ? deal.channel === "online"
+                      ? "Preparing offer…"
+                      : "Checking your location…"
+                    : "Use Deal"}
+                </Button>
               </div>
               {deal.channel === "in_person" && (
                 <a
@@ -3594,10 +3600,8 @@ function Saved() {
             <DealCard
               key={d.id}
               deal={{ ...d, saved: true }}
-              onSave={remove}
-              onReview={(deal) =>
-                navigate(`/deals/${deal.id}#business-reviews`)
-              }
+              onSave={() => void remove(d)}
+              onReview={() => navigate(`/deals/${d.id}#business-reviews`)}
             />
           ))}
         </section>
@@ -7252,12 +7256,20 @@ function AppRoutes() {
       </div>
     )
 
+  if (/^\/deals\/?$/i.test(routeLocation.pathname) && !(user?.verified || user?.is_demo || user?.is_superadmin))
+    return (
+      <div className="public-offer-page">
+        <div className="public-offer-header"><PublicHeader verificationPending={Boolean(user)} /></div>
+        <Discover user={null} />
+        <SiteFooter />
+      </div>
+    )
+
   if (
     user &&
     !user.is_superadmin &&
     !user.is_demo &&
     !user.verified &&
-    !(user.verification_status !== "manual_review" && routeLocation.pathname.startsWith("/deals/")) &&
     ![
       "/verify",
       "/about",
@@ -7279,7 +7291,7 @@ function AppRoutes() {
   return user ? (
     <Shell user={user} onSignOut={() => signOut()}>
       <Routes>
-        <Route path="/sign-in" element={<Navigate to={user.is_demo ? '/deals' : requestedMemberDestination(routeLocation.search) || pendingOfferDestination()} replace />} />
+        <Route path="/sign-in" element={<Navigate to={requestedMemberDestination(routeLocation.search) || (user.is_demo ? '/deals' : pendingOfferDestination())} replace />} />
         <Route
           path="/verify"
           element={<Verify user={user} refresh={refresh} onSignOut={() => signOut("/")} />}
@@ -7363,15 +7375,7 @@ function AppRoutes() {
       <Route path="/rsvp/:id" element={<div className="public-site"><PublicHeader /><Page title="Manage your RSVP"><ManageRsvp user={null} /></Page><SiteFooter /></div>} />
       <Route
         path="/deals/:id"
-        element={
-          <div className="public-offer-page">
-            <div className="public-offer-header">
-              <PublicHeader />
-            </div>
-            <DealDetail user={null} />
-            <SiteFooter />
-          </div>
-        }
+        element={<Navigate to={`/sign-in?returnTo=${encodeURIComponent(routeLocation.pathname.replace(/\/$/, ""))}`} replace />}
       />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />

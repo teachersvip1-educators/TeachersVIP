@@ -66,6 +66,31 @@ afterAll(async () => {
 })
 
 describe("Discover market catalog and interest", () => {
+  it("lets guests browse published previews and protects full offer details", async () => {
+    const eventPath = "/api/deals/houston-test-event"
+    const providerPath = "/api/deals/public-childrens-museum-houston"
+    const guest = await app.inject({ method: "GET", url: "/api/deals?market=houston" })
+    expect(guest.statusCode).toBe(200)
+    expect(guest.headers["cache-control"]).toBe("no-store")
+    const { deals, publicOffers } = guest.json()
+    expect(deals.find((deal: { id: string }) => deal.id === "houston-test-event")).toEqual({
+      id: "houston-test-event", title: "Houston event", channel: "in_person", category: "Dining",
+      market_id: "houston", sponsored: false, giveaway: false, confirmed_rsvp_count: 0,
+      business_id: "market-test", business_name: "Market Test Café", image_url: "/teachersvip-logo.png",
+    })
+    expect(publicOffers).toContainEqual({
+      id: "childrens-museum-houston", businessName: "Children’s Museum Houston",
+      title: "$15 off any membership", category: "Sports & Events", location: "Houston, TX",
+    })
+    for (const url of [eventPath, providerPath]) {
+      expect((await app.inject({ method: "GET", url })).statusCode).toBe(401)
+    }
+    expect((await request("GET", eventPath)).json().deal).toMatchObject({
+      description: "Local educator event", restrictions: "Educators only",
+    })
+    expect((await request("GET", providerPath)).json().publicOffer).toHaveProperty("providerUrl")
+  })
+
   it("stores separate market waitlist opt-ins and scopes unsubscribe to one market", async () => {
     for (const market of ["atlanta", "washington-dc-maryland"]) {
       expect((await request("GET", `/api/me/city-alert?market=${market}`)).json()).toEqual({ alert: null })

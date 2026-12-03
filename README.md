@@ -10,7 +10,7 @@ TeachersVIP is a responsive educator-benefits application. The initial release v
 - Personal email providers, shared staff/student university domains, unknown domains, blocked domains, and role mismatches go to manual review. Confirming email ownership never bypasses this review.
 - The former `EDUCATOR_ONLY_VERIFICATION` pilot switch has been removed. An old environment value of `false` cannot disable eligibility checks.
 - A member card and Pass2U issuance are created only after educator approval. Failed Pass2U issuance is retained and can be retried without creating duplicate passes.
-- Verified members can open offers and submit RSVPs. The post-verification confirmation page includes a link back to their selected offer or the offer catalogue.
+- Guests can browse published offer previews and filter them by market. Signing in or completing educator verification returns them to their selected offer. Verified members can open full details and submit RSVPs.
 
 The educator-domain registry is built from downloaded releases from:
 

@@ -1,16 +1,5 @@
-import type { DiscoverMarketId } from "../shared/discover-markets"
-
-export type PublicOffer = {
-  id: string
-  marketIds: readonly DiscoverMarketId[]
-  businessName: string
-  title: string
-  category: "Food & Drink" | "Shopping" | "Services" | "Sports & Events"
-  location: string
-  details: string
-  providerUrl: string
-  providerLabel?: string
-}
+import type { DiscoverMarketId } from "../shared/discover-markets.js"
+import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer.js"
 
 const TEACHER_TUESDAYS = {
   title: "Teacher Tuesdays",
@@ -181,4 +170,11 @@ export const PUBLIC_OFFERS: readonly PublicOffer[] = [
 
 export function publicOffersForMarket(marketId: DiscoverMarketId): PublicOffer[] {
   return PUBLIC_OFFERS.filter((offer) => offer.marketIds.includes(marketId))
+}
+
+export function publicOfferPreviews(marketId?: DiscoverMarketId): PublicOfferPreview[] {
+  const offers = marketId ? publicOffersForMarket(marketId) : PUBLIC_OFFERS
+  return offers.map(({ id, businessName, title, category, location }) => ({
+    id, businessName, title, category, location,
+  }))
 }

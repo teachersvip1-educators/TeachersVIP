@@ -1,8 +1,8 @@
-import { ArrowSquareOut, MapPin } from "@phosphor-icons/react"
+import { ArrowRight, ArrowSquareOut, MapPin } from "@phosphor-icons/react"
 import { Link } from "react-router-dom"
-import type { PublicOffer } from "./public-offers"
+import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer"
 
-function PublicOfferArtwork({ offer, detail = false }: { offer: PublicOffer; detail?: boolean }) {
+function PublicOfferArtwork({ offer, detail = false }: { offer: PublicOfferPreview; detail?: boolean }) {
   return (
     <div className={detail ? "deal-detail-media" : "deal-image public-offer-image"}>
       <span className="public-offer-banner">Public Offer</span>
@@ -17,7 +17,7 @@ function PublicOfferArtwork({ offer, detail = false }: { offer: PublicOffer; det
   )
 }
 
-export default function PublicOfferCard({ offer }: { offer: PublicOffer }) {
+export default function PublicOfferCard({ offer, preview }: { offer: PublicOfferPreview | PublicOffer; preview: boolean }) {
   return (
     <article className="deal-card">
       <Link to={`/deals/public-${offer.id}`}>
@@ -26,11 +26,12 @@ export default function PublicOfferCard({ offer }: { offer: PublicOffer }) {
           <small>{offer.category}</small>
           <h2>{offer.businessName}</h2>
           <strong>{offer.title}</strong>
-          <p>{offer.details}</p>
+          {!preview && "details" in offer && <p>{offer.details}</p>}
           <div className="deal-meta">
             <span><MapPin size={15} weight="fill" aria-hidden="true" /> {offer.location}</span>
           </div>
         </div>
+        {preview && <span className="deal-preview-action">See more <ArrowRight size={14} aria-hidden="true" /></span>}
       </Link>
     </article>
   )
