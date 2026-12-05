@@ -70,11 +70,11 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
     <Link to="/admin/businesses-deals">← Business Partners</Link>
     {loading ? <p role="status">Loading business…</p> : !business ? <p role="alert">{error}</p> : editing ? <>
       <h2>Edit {business.name}</h2>
-      <p>Update business details and hours, then edit the deals and offer questions below. Each section saves separately.</p>
+      <p>Edit business details and hours here. To change wording on a Discover offer card, <a href="#business-offers">edit the offer below</a> and select Save Offer Changes.</p>
       <form className="admin-form" onSubmit={save} onChange={() => setBusinessSaved(false)} noValidate>
         <label className="field"><span>Business name</span><input name="name" required minLength={2} maxLength={140} defaultValue={business.name} /></label>
         <CategorySelect existing={[business.category]} defaultValue={business.category} />
-        <label className="field"><span>Description</span><textarea name="description" required minLength={5} maxLength={1000} defaultValue={business.description} /></label>
+        <label className="field"><span>Business description</span><textarea name="description" required minLength={5} maxLength={1000} defaultValue={business.description} /></label>
         <label className="field"><span>Image URL</span><input name="imageUrl" required maxLength={500} defaultValue={business.image_url} /></label>
         <label className="field"><span>Website URL</span><input name="websiteUrl" type="url" defaultValue={business.website_url || ""} /></label>
         <label className="field"><span>Business address</span><input name="address" maxLength={200} defaultValue={business.address || ""} /></label>
@@ -89,7 +89,7 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
           <Link className="action action-soft" to={url}>Cancel</Link>
         </div>
       </form>
-      <h3>Deals and offer questions</h3>
+      <h3 id="business-offers">Deals and offer questions</h3>
       {offers.map(offer => <AdminOfferEditor key={offer.id} id={offer.id} businessId={id} locations={business.locations} />)}
       {!offers.length && <p>No offers yet. Create the first offer for this business below.</p>}
       <Link className="action action-soft" to={`/admin/deals/new?businessId=${encodeURIComponent(id)}`}>Create Another Deal</Link>

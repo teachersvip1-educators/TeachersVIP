@@ -80,7 +80,7 @@ export function AdminOfferEditor({ id, businessId, locations }: { id: string; bu
       {field('Event location', 'eventLocation', offer.event_location)}
       <p className="field-note">Use the event’s local time and time zone. Blank details appear as “To be announced” in RSVP confirmations.</p>
     </>}
-    <label className="field"><span>Deal description</span><textarea name="description" defaultValue={offer.description} required minLength={5} maxLength={1000} /></label>
+    <label className="field"><span>Offer description (shown on Discover)</span><textarea name="description" defaultValue={offer.description} required minLength={5} maxLength={1000} /></label>
     <label className="field"><span>Channel</span><select value={channel} onChange={e => setChannel(e.target.value)}><option value="in_person">In person</option><option value="online">Online</option></select></label>
     <CategorySelect defaultValue={offer.category} />
     <label className="field"><span>Restrictions / event and offer details</span><textarea name="restrictions" defaultValue={offer.restrictions} required minLength={2} maxLength={1000} /></label>
