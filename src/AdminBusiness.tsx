@@ -70,7 +70,7 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
     <Link to="/admin/businesses-deals">← Business Partners</Link>
     {loading ? <p role="status">Loading business…</p> : !business ? <p role="alert">{error}</p> : editing ? <>
       <h2>Edit {business.name}</h2>
-      <p>Edit business details and hours here. To change wording on a Discover offer card, <a href="#business-offers">edit the offer below</a> and select Save Offer Changes.</p>
+      <p>Edit business details and hours here. {offers.length === 1 ? <Link to={"/admin/deals/" + encodeURIComponent(offers[0].id) + "/edit"}>Edit this business’s Discover offer</Link> : offers.length > 1 ? <a href="#business-offers">Edit a Discover offer below</a> : null}</p>
       <form className="admin-form" onSubmit={save} onChange={() => setBusinessSaved(false)} noValidate>
         <label className="field"><span>Business name</span><input name="name" required minLength={2} maxLength={140} defaultValue={business.name} /></label>
         <CategorySelect existing={[business.category]} defaultValue={business.category} />
@@ -107,14 +107,17 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
       <p>{business.hours || "Hours not specified"} · {business.hours_timezone}</p>
       {business.opening_hours && <ul>{WEEK_DAYS.map(day => <li key={day}>{day}: {business.opening_hours![day]?.map(period => `${period.open}–${period.close}`).join(", ") || "Closed"}</li>)}</ul>}
       <div className="admin-row-actions">
-        <Link className="action action-gold" to={`${url}/edit`}>Edit</Link>
+        <Link className="action action-gold" to={`${url}/edit`}>Edit Business</Link>
         <Link className="action action-soft" to={`/admin/locations/new?businessId=${encodeURIComponent(id)}`}>Add Location</Link>
         <Link className="action action-soft" to={`/admin/deals/new?businessId=${encodeURIComponent(id)}`}>Create Deal</Link>
       </div>
       <h3>Participating locations</h3>
       {business.locations.length ? business.locations.map(location => <p key={location.id}><strong>{location.name}</strong><br />{location.address || "Address not specified"}</p>) : <p>No participating locations yet.</p>}
       <h3>Deals</h3>
-      {offers.length ? offers.map(offer => <p key={offer.id}>{offer.title} · {offer.published ? "Published" : "Hidden"}</p>) : <p>No deals yet.</p>}
+      {offers.length ? offers.map(offer => <div className="admin-row-actions" key={offer.id}>
+        <p>{offer.title} · {offer.published ? "Published" : "Hidden"}</p>
+        <Link className="action action-soft" to={`/admin/deals/${encodeURIComponent(offer.id)}/edit`}>Edit Offer</Link>
+      </div>) : <p>No deals yet.</p>}
     </>}
   </section>
 }

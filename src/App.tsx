@@ -1,4 +1,5 @@
 import { AdminBusiness } from "./AdminBusiness"
+import { AdminOfferEditor } from "./AdminOfferEditor"
 import { AdminApprovedEducators } from "./AdminEducators"
 import Catering, { AdminCatering } from "./Catering"
 import UpcomingPartners, { upcomingPartnersFor } from "./UpcomingPartners"
@@ -5759,7 +5760,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                     {business.published ? "Published" : "Hidden"}
                   </span>
                   <div className="admin-row-actions">
-                    <Link className="action action-soft" to={`/admin/businesses/${encodeURIComponent(business.id)}/edit`}>Edit</Link>
+                    <Link className="action action-soft" to={`/admin/businesses/${encodeURIComponent(business.id)}/edit`}>Edit Business</Link>
                     <Link className="action action-soft" to={`/admin/businesses/${encodeURIComponent(business.id)}`}>View Business</Link>
                     <Link
                       className="action action-soft"
@@ -5817,6 +5818,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                     {deal.published ? "Published" : "Hidden"}
                   </span>
                   <div className="admin-row-actions">
+                    <Link className="action action-soft" to={`/admin/deals/${encodeURIComponent(deal.id)}/edit`}>Edit Offer</Link>
                     <button
                       className="action action-soft"
                       onClick={() => setPreview(deal)}
@@ -7221,6 +7223,13 @@ function AdminRouter({ userId }: { userId: string }) {
     </Page>
   if (view === "deals/new")
     return <AdminPage key={view} userId={userId} view="create-deal" />
+
+  const offerRoute = view.match(/^deals\/([^/]+)\/edit$/)
+  if (offerRoute)
+    return <Page title="Edit Offer">
+      <AdminNavigation section="businesses-deals" />
+      <AdminOfferEditor key={view} id={decodeURIComponent(offerRoute[1])} copyOnly />
+    </Page>
 
   if (view === "locations/new")
     return (

@@ -6,7 +6,7 @@ import { CategorySelect, OfferMarketSelect } from "./AdminWorkspace"
 import { OFFER_CTA_LABELS, type OfferCtaType } from "../shared/offer-cta"
 
 type Offer = {
-  id: string; title: string; description: string; restrictions: string; category: string; market_id: string;
+  id: string; business_id: string; title: string; description: string; restrictions: string; category: string; market_id: string;
   cta_type: OfferCtaType; event_name: string | null; channel: string; image_url: string | null;
   event_date_time: string | null; event_location: string | null;
   starts_at: string | null; ends_at: string | null; redemption_method: string | null;
@@ -21,12 +21,12 @@ const localDate = (value: string | null) => {
   const date = new Date(value)
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,16)
 }
-export function AdminOfferEditor({ id, businessId, locations }: { id: string; businessId: string; locations: Location[] }) {
+export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = false }: { id: string; businessId?: string; locations?: Location[]; copyOnly?: boolean }) {
   const [offer, setOffer] = useState<Offer | null>(null)
   const [cta, setCta] = useState<OfferCtaType>("use_deal")
   const [channel, setChannel] = useState("in_person")
   const [error, setError] = useState("")
-  const [saved, setSaved] = useState(false)
+  const [message, setMessage] = useState("")
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     let active = true
@@ -37,6 +37,7 @@ export function AdminOfferEditor({ id, businessId, locations }: { id: string; bu
   }, [id])
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!offer || busy) return
     const form = event.currentTarget
     const invalid = validateAdminForm(form)
     if (invalid) { setError(invalid); return }
@@ -44,11 +45,25 @@ export function AdminOfferEditor({ id, businessId, locations }: { id: string; bu
     const text = (name: string) => String(data.get(name) || "").trim()
     const date = (name: string) => text(name) ? new Date(text(name)).toISOString() : null
     const useDeal = cta === "use_deal"
-    setBusy(true); setError(""); setSaved(false)
+    const wording = {
+      title: text("title"),
+      description: text("description"),
+      restrictions: text("restrictions"),
+    }
+    const changedWording = Object.fromEntries(
+      Object.entries(wording).filter(([name, value]) => value !== offer[name as keyof typeof wording]),
+    )
+    setError("")
+    setMessage("")
+    if (copyOnly && !Object.keys(changedWording).length) {
+      setMessage("This wording is already saved.")
+      return
+    }
+    setBusy(true)
     try {
-      await api(`/admin/deals/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({
-        title: text("title"), description: text("description"), category: text("category"), market: text("market"),
-        restrictions: text("restrictions"), ctaType: cta, eventName: text("eventName") || null,
+      await api(`/admin/deals/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(copyOnly ? changedWording : {
+        ...wording, category: text("category"), market: text("market"),
+        ctaType: cta, eventName: text("eventName") || null,
         eventDateTime: text('eventDateTime') || null, eventLocation: text('eventLocation') || null,
         channel, imageUrl: text("imageUrl") || null, startsAt: date("startsAt"), endsAt: date("endsAt"),
         locationIds: data.getAll("locationIds"),
@@ -59,18 +74,40 @@ export function AdminOfferEditor({ id, businessId, locations }: { id: string; bu
           estimatedSavingsCents: Math.round(Number(text("savings")) * 100) } : {}),
         featured: data.has("featured"), sponsored: data.has("sponsored"), giveaway: data.has("giveaway"), published: data.has("published"),
       }) })
-      setSaved(true)
+      setOffer({ ...offer, ...wording })
+      setMessage("Offer changes saved.")
     } catch (e) { setError((e as Error).message); focusApiError(form, e) }
     finally { setBusy(false) }
   }
   if (!offer) return <p role={error ? "alert" : "status"}>{error || "Loading offer questions…"}</p>
   const field = (label: string, name: string, value: string | number | null, type = "text", required = false) =>
-    <label className="field"><span>{label}</span><input name={name} type={type} step={type === "number" ? "any" : undefined} defaultValue={value ?? ""} required={required} /></label>
+    <label className="field"><span>{label}</span><input name={name} type={type} step={type === "number" ? "any" : undefined} defaultValue={value ?? ""} required={required} disabled={copyOnly && busy} /></label>
   const select = (label: string, name: string, value: string, values: [string,string][]) =>
     <label className="field"><span>{label}</span><select name={name} defaultValue={value}>{values.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-  return <form className="admin-form admin-offer-edit" onSubmit={save} onChange={() => setSaved(false)} noValidate>
+  const descriptionField = <label className="field"><span>Offer description (shown on Discover)</span><textarea name="description" disabled={copyOnly && busy} defaultValue={offer.description} required minLength={5} maxLength={1000} /></label>
+  const restrictionsField = <label className="field"><span>Restrictions / event and offer details</span><textarea name="restrictions" disabled={copyOnly && busy} defaultValue={offer.restrictions} required minLength={2} maxLength={1000} /></label>
+  const feedback = <>
+    {error && <p role="alert" className="notice notice-error">{error}</p>}
+    {message && <p role="status" className="notice notice-success">{message}</p>}
+  </>
+  if (copyOnly) return <section className="admin-card admin-business-detail">
+    <Link to="/admin/businesses-deals">← Business Partners</Link>
+    <h2>{offer.title}</h2>
+    <form className="admin-form" onSubmit={save} onChange={() => setMessage("")} noValidate>
+      {field("Offer title", "title", offer.title, "text", true)}
+      {descriptionField}
+      {restrictionsField}
+      {feedback}
+      <div className="admin-row-actions">
+        <button type="submit" className="action action-gold" disabled={busy}>{busy ? "Saving…" : "Save Offer Changes"}</button>
+        {offer.published && <Link className="action action-soft" to={"/deals/" + encodeURIComponent(id)}>View Offer</Link>}
+      </div>
+    </form>
+    <Link to={"/admin/businesses/" + encodeURIComponent(offer.business_id) + "/edit"}>Business and offer settings</Link>
+  </section>
+  return <form className="admin-form admin-offer-edit" onSubmit={save} onChange={() => setMessage("")} noValidate>
     <h3>Edit offer: {offer.title}</h3>
-    <p>Offer ID: {offer.id}. Save updates to this existing offer.</p>
+    <p>Offer ID: {offer.id}. <Link to={"/admin/deals/" + encodeURIComponent(id) + "/edit"}>Edit Discover wording</Link></p>
     {field("Offer title", "title", offer.title, "text", true)}
     <OfferMarketSelect defaultValue={offer.market_id} />
     <label className="field"><span>CTA type</span><select value={cta} onChange={e => setCta(e.target.value as OfferCtaType)}>{Object.entries(OFFER_CTA_LABELS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
@@ -80,10 +117,10 @@ export function AdminOfferEditor({ id, businessId, locations }: { id: string; bu
       {field('Event location', 'eventLocation', offer.event_location)}
       <p className="field-note">Use the event’s local time and time zone. Blank details appear as “To be announced” in RSVP confirmations.</p>
     </>}
-    <label className="field"><span>Offer description (shown on Discover)</span><textarea name="description" defaultValue={offer.description} required minLength={5} maxLength={1000} /></label>
+    {descriptionField}
     <label className="field"><span>Channel</span><select value={channel} onChange={e => setChannel(e.target.value)}><option value="in_person">In person</option><option value="online">Online</option></select></label>
     <CategorySelect defaultValue={offer.category} />
-    <label className="field"><span>Restrictions / event and offer details</span><textarea name="restrictions" defaultValue={offer.restrictions} required minLength={2} maxLength={1000} /></label>
+    {restrictionsField}
     {field("Offer image URL (blank uses business image)", "imageUrl", offer.image_url)}
     {field("Starts at", "startsAt", localDate(offer.starts_at), "datetime-local")}
     {field("Ends at", "endsAt", localDate(offer.ends_at), "datetime-local")}
@@ -100,9 +137,8 @@ export function AdminOfferEditor({ id, businessId, locations }: { id: string; bu
       {field("Estimated savings ($)", "savings", offer.estimated_savings_cents / 100, "number")}
     </> : <p className="notice">This CTA collects verified educator interest. It does not use geolocation, redemption codes or deal activation limits.</p>}
     {(["featured","sponsored","giveaway","published"] as const).map(name => <label className="check" key={name}><input name={name} type="checkbox" defaultChecked={offer[name]} /><span>{name === "featured" ? "Featured deal" : name === "sponsored" ? "Sponsored placement" : name === "giveaway" ? "Giveaway" : "Published"}</span></label>)}
-    {error && <p role="alert" className="notice notice-error">{error}</p>}
-    {saved && <p role="status" className="notice notice-success">Offer changes saved.</p>}
+    {feedback}
     <button type="submit" className="action action-gold" disabled={busy}>{busy ? "Saving…" : "Save Offer Changes"}</button>
-    <Link to={`/admin/locations/new?businessId=${encodeURIComponent(businessId)}`}>Add a participating location</Link>
+    <Link to={`/admin/locations/new?businessId=${encodeURIComponent(businessId ?? offer.business_id)}`}>Add a participating location</Link>
   </form>
 }
