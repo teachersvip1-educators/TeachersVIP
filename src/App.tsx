@@ -347,6 +347,7 @@ const DISCOVER_PRIORITY: Record<string, number> = {
 }
 
 function discoverRank(deal: DiscoverDeal) {
+  if (deal.id === "pincho-conroe-25-off") return 2.25
   if (deal.id === "mo-brunch-brews-10-off") return 2.5
   return DISCOVER_PRIORITY[deal.business_id] ??
     (["Dining", "Coffee"].includes(deal.category) ? 2 : 3)
