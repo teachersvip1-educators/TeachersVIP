@@ -91,6 +91,29 @@ describe("Discover market catalog and interest", () => {
     expect((await request("GET", providerPath)).json().publicOffer).toHaveProperty("providerUrl")
   })
 
+  it("serves only active featured offers to guests and reflects admin feature changes", async () => {
+    const id = "houston-test-event"
+    const featuredCatalog = async () => {
+      const response = await app.inject("/api/deals?featured=true")
+      expect(response.statusCode).toBe(200)
+      expect(response.json().publicOffers).toEqual([])
+      return response.json().deals.map((deal: { id: string }) => deal.id)
+    }
+
+    expect(await featuredCatalog()).not.toContain(id)
+    expect((await request("PATCH", `/api/admin/deals/${id}`, { featured: true }, adminToken)).statusCode).toBe(200)
+    expect(await featuredCatalog()).toContain(id)
+
+    await query("UPDATE deals SET ends_at=now()-interval '1 day' WHERE id=$1", [id])
+    expect(await featuredCatalog()).not.toContain(id)
+    await query("UPDATE deals SET ends_at=NULL WHERE id=$1", [id])
+
+    expect((await request("PATCH", `/api/admin/deals/${id}`, { featured: false }, adminToken)).statusCode).toBe(200)
+    expect(await featuredCatalog()).not.toContain(id)
+    const discover = (await app.inject("/api/deals?market=houston")).json()
+    expect(discover.deals).toContainEqual(expect.objectContaining({ id }))
+  })
+
   it("stores separate market waitlist opt-ins and scopes unsubscribe to one market", async () => {
     for (const market of ["atlanta", "washington-dc-maryland"]) {
       expect((await request("GET", `/api/me/city-alert?market=${market}`)).json()).toEqual({ alert: null })

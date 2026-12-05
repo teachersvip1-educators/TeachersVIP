@@ -399,12 +399,12 @@ function PublicHome() {
   const [offers, setOffers] = useState<DiscoverDeal[]>([])
   useEffect(() => {
     let active = true
-    api<{ deals: DiscoverDeal[] }>('/deals').then(result => {
+    api<{ deals: DiscoverDeal[] }>('/deals?featured=true').then(result => {
       if (!active) return
       const rsvpOffer = result.deals.find(offer => offer.confirmed_rsvp_count != null)
       setOffers(rsvpOffer
-        ? [rsvpOffer, ...result.deals.filter(offer => offer.id !== rsvpOffer.id).slice(0, 2)]
-        : result.deals.slice(0, 3))
+        ? [rsvpOffer, ...result.deals.filter(offer => offer.id !== rsvpOffer.id)]
+        : result.deals)
     }).catch(() => { /* Keep the invitation visible if discovery is unavailable. */ })
     return () => { active = false }
   }, [])
@@ -442,7 +442,7 @@ function PublicHome() {
             {offers.map((offer, index) => <figure key={offer.id} className={index === 0 ? 'public-collage-main' : ''}>
               <div className="public-collage-count"><RsvpCountBadge count={offer.confirmed_rsvp_count} /></div>
               <Link to={`/deals/${offer.id}`}>
-                <img src={offer.image_url} alt={`${offer.title} at ${offer.business_name}`} />
+                <img src={offer.image_url} alt={`${offer.title} at ${offer.business_name}`} loading={index > 2 ? "lazy" : undefined} />
               </Link>
             </figure>)}
             {!offers.length && <div className="notice"><strong>Local perks are on the way.</strong><p>Join TeachersVIP to discover offers from participating US businesses as they launch.</p></div>}

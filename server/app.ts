@@ -2838,6 +2838,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
         category: z.string().optional(),
         channel: z.enum(["in_person", "online"]).optional(),
         saved: z.coerce.boolean().optional(),
+        featured: z.enum(["true", "false"]).transform(value => value === "true").optional(),
         market: discoverMarketSchema.optional(),
       }),
       request.query,
@@ -2857,6 +2858,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       AND ($3::text IS NULL OR d.title ILIKE '%'||$3||'%' OR b.name ILIKE '%'||$3||'%')
       AND ($4::text IS NULL OR d.market_id=$4)
       AND (NOT $5::boolean${showDetails ? " OR EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$6)" : ""})
+      ${query.featured ? "AND d.featured" : ""}
       ORDER BY d.featured DESC,d.sponsored DESC,b.name`,
       [
         query.category ?? null,
@@ -2872,7 +2874,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       : publicOfferPreviews(query.market)
     return reply.header("Cache-Control", "no-store").send({
       deals: showDetails ? result.rows.map(withOpeningStatus) : result.rows,
-      publicOffers: query.saved ? [] : publicOffers,
+      publicOffers: query.saved || query.featured ? [] : publicOffers,
     })
   })
 

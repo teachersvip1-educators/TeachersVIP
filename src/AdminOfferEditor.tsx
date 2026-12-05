@@ -50,18 +50,20 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
       description: text("description"),
       restrictions: text("restrictions"),
     }
-    const changedWording = Object.fromEntries(
-      Object.entries(wording).filter(([name, value]) => value !== offer[name as keyof typeof wording]),
+    const featured = data.has("featured")
+    const basicChanges = { ...wording, featured }
+    const changedFields = Object.fromEntries(
+      Object.entries(basicChanges).filter(([name, value]) => value !== offer[name as keyof typeof basicChanges]),
     )
     setError("")
     setMessage("")
-    if (copyOnly && !Object.keys(changedWording).length) {
-      setMessage("This wording is already saved.")
+    if (copyOnly && !Object.keys(changedFields).length) {
+      setMessage("No changes to save.")
       return
     }
     setBusy(true)
     try {
-      await api(`/admin/deals/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(copyOnly ? changedWording : {
+      await api(`/admin/deals/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(copyOnly ? changedFields : {
         ...wording, category: text("category"), market: text("market"),
         ctaType: cta, eventName: text("eventName") || null,
         eventDateTime: text('eventDateTime') || null, eventLocation: text('eventLocation') || null,
@@ -72,9 +74,9 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
           usageLimitPeriod: text("usageLimitPeriod"), usageLimitCount: text("usageLimitPeriod") === "none" ? null : Number(text("usageLimitCount")),
           usageLimitScope: text("usageLimitScope"), trackingMode: channel === "online" ? "online" : text("trackingMode"),
           estimatedSavingsCents: Math.round(Number(text("savings")) * 100) } : {}),
-        featured: data.has("featured"), sponsored: data.has("sponsored"), giveaway: data.has("giveaway"), published: data.has("published"),
+        featured, sponsored: data.has("sponsored"), giveaway: data.has("giveaway"), published: data.has("published"),
       }) })
-      setOffer({ ...offer, ...wording })
+      setOffer({ ...offer, ...basicChanges })
       setMessage("Offer changes saved.")
     } catch (e) { setError((e as Error).message); focusApiError(form, e) }
     finally { setBusy(false) }
@@ -97,6 +99,11 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
       {field("Offer title", "title", offer.title, "text", true)}
       {descriptionField}
       {restrictionsField}
+      <label className="check">
+        <input name="featured" type="checkbox" defaultChecked={offer.featured} disabled={busy} />
+        <span>Show in Featured Educator Offers</span>
+      </label>
+      <p className="field-note">Published, active offers can appear in this section on the homepage.</p>
       {feedback}
       <div className="admin-row-actions">
         <button type="submit" className="action action-gold" disabled={busy}>{busy ? "Saving…" : "Save Offer Changes"}</button>
@@ -136,7 +143,7 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
       {channel === "in_person" && select("Tracking setup", "trackingMode", offer.tracking_mode === "enhanced_pos" ? "enhanced_pos" : "standard_geolocation", [["standard_geolocation","Standard geolocation"],["enhanced_pos","Enhanced POS tracking"]])}
       {field("Estimated savings ($)", "savings", offer.estimated_savings_cents / 100, "number")}
     </> : <p className="notice">This CTA collects verified educator interest. It does not use geolocation, redemption codes or deal activation limits.</p>}
-    {(["featured","sponsored","giveaway","published"] as const).map(name => <label className="check" key={name}><input name={name} type="checkbox" defaultChecked={offer[name]} /><span>{name === "featured" ? "Featured deal" : name === "sponsored" ? "Sponsored placement" : name === "giveaway" ? "Giveaway" : "Published"}</span></label>)}
+    {(["featured","sponsored","giveaway","published"] as const).map(name => <label className="check" key={name}><input name={name} type="checkbox" defaultChecked={offer[name]} /><span>{name === "featured" ? "Show in Featured Educator Offers" : name === "sponsored" ? "Sponsored placement" : name === "giveaway" ? "Giveaway" : "Published"}</span></label>)}
     {feedback}
     <button type="submit" className="action action-gold" disabled={busy}>{busy ? "Saving…" : "Save Offer Changes"}</button>
     <Link to={`/admin/locations/new?businessId=${encodeURIComponent(businessId ?? offer.business_id)}`}>Add a participating location</Link>
