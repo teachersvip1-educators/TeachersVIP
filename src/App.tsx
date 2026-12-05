@@ -4,6 +4,7 @@ import Catering, { AdminCatering } from "./Catering"
 import UpcomingPartners, { upcomingPartnersFor } from "./UpcomingPartners"
 import PublicOfferCard, { PublicOfferDetails } from "./PublicOffer"
 import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer"
+import { BUSINESS_PHOTO_DATA_URL_PREFIX, BUSINESS_PHOTO_MAX_DATA_URL_LENGTH } from "../shared/business-photo"
 import {
   useCallback,
   useEffect,
@@ -4265,53 +4266,48 @@ type CreatorNetworkFilterState = {
 }
 
 
-function resizeDealImage(file: File) {
+function resizeListingImage(file: File, cropToDealCard = true) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
-
     reader.onerror = () => reject(new Error("The image could not be read."))
-
     reader.onload = () => {
       const image = new Image()
-
-      image.onerror = () =>
-        reject(new Error("Please choose a valid image file."))
+      image.onerror = () => reject(new Error("Please choose a valid image file."))
 
       image.onload = () => {
-        const width = 1200,
-          height = 800,
-          scale = Math.max(width / image.width, height / image.height),
-          canvas = document.createElement("canvas")
-
-        canvas.width = width
-
-        canvas.height = height
+        const scale = cropToDealCard
+          ? Math.max(1200 / image.width, 800 / image.height)
+          : Math.min(1, 1200 / image.width, 1200 / image.height)
+        const drawWidth = image.width * scale
+        const drawHeight = image.height * scale
+        const canvas = document.createElement("canvas")
+        canvas.width = cropToDealCard ? 1200 : Math.max(1, Math.round(drawWidth))
+        canvas.height = cropToDealCard ? 800 : Math.max(1, Math.round(drawHeight))
 
         const context = canvas.getContext("2d")
+        if (!context) return reject(new Error("Image processing is unavailable."))
 
-        if (!context)
-          return reject(new Error("Image processing is unavailable."))
+        try {
+          context.fillStyle = "#eef2f7"
+          context.fillRect(0, 0, canvas.width, canvas.height)
+          context.drawImage(
+            image,
+            (canvas.width - drawWidth) / 2,
+            (canvas.height - drawHeight) / 2,
+            drawWidth,
+            drawHeight,
+          )
 
-        context.fillStyle = "#eef2f7"
-
-        context.fillRect(0, 0, width, height)
-
-        const drawWidth = image.width * scale,
-          drawHeight = image.height * scale
-
-        context.drawImage(
-          image,
-
-          (width - drawWidth) / 2,
-
-          (height - drawHeight) / 2,
-
-          drawWidth,
-
-          drawHeight,
-        )
-
-        resolve(canvas.toDataURL("image/jpeg", 0.84))
+          let data = canvas.toDataURL("image/jpeg", 0.84)
+          if (!cropToDealCard && data.length > BUSINESS_PHOTO_MAX_DATA_URL_LENGTH) {
+            data = canvas.toDataURL("image/jpeg", 0.65)
+            if (data.length > BUSINESS_PHOTO_MAX_DATA_URL_LENGTH)
+              return reject(new Error("Choose a smaller business photo."))
+          }
+          resolve(data)
+        } catch (error) {
+          reject(error)
+        }
       }
 
       image.src = String(reader.result)
@@ -4713,6 +4709,12 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
 
   const businessDraft = useBusinessDraft(userId)
   const [savedBusiness] = useState(() => readDraft(`teachersvip:business-draft:${userId}`))
+  const [businessImage, setBusinessImage] = useState(
+    typeof savedBusiness.imageUrl === "string" ? savedBusiness.imageUrl : "",
+  )
+  const [businessPhotoError, setBusinessPhotoError] = useState("")
+  const [preparingBusinessPhoto, setPreparingBusinessPhoto] = useState(false)
+  const businessPhotoInput = useRef<HTMLInputElement>(null)
 
   const [contentLoading, setContentLoading] = useState(true)
 
@@ -4866,8 +4868,45 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     return () => window.clearInterval(timer)
   }, [])
 
+  const saveBusinessImage = (image: string) => {
+    setBusinessImage(image)
+    businessDraft.save({ imageUrl: image })
+  }
+
+  const selectBusinessPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+
+    const supported = file.type
+      ? ["image/jpeg", "image/png", "image/webp"].includes(file.type)
+      : /\.(jpe?g|png|webp)$/i.test(file.name)
+    if (!supported) {
+      input.value = ""
+      setBusinessPhotoError("Choose a JPG, PNG, or WebP photo.")
+      return
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      input.value = ""
+      setBusinessPhotoError("Choose a photo that is 8 MB or smaller.")
+      return
+    }
+
+    setBusinessPhotoError("")
+    setPreparingBusinessPhoto(true)
+    try {
+      saveBusinessImage(await resizeListingImage(file, false))
+    } catch (error) {
+      input.value = ""
+      setBusinessPhotoError(error instanceof Error ? error.message : "The photo could not be prepared.")
+    } finally {
+      setPreparingBusinessPhoto(false)
+    }
+  }
+
   const submitBusiness = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (busy || preparingBusinessPhoto) return
 
     const form = event.currentTarget
     const submitter = (event.nativeEvent as SubmitEvent).submitter
@@ -4890,6 +4929,8 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
 
     const d = new FormData(form)
     const value = (name: string) => String(d.get(name) ?? "").trim()
+    const image = value("imageUrl")
+    const uploadedPhoto = image.startsWith(BUSINESS_PHOTO_DATA_URL_PREFIX)
 
     try {
       const addedBusiness = await post<{ businessId: string }>(
@@ -4901,7 +4942,8 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
 
           description: d.get("description"),
 
-          imageUrl: value("imageUrl") || "/teachersvip-logo.png",
+          imageUrl: uploadedPhoto ? "/teachersvip-logo.png" : image || "/teachersvip-logo.png",
+          photo: uploadedPhoto ? image : undefined,
 
           websiteUrl: value("websiteUrl") || null,
 
@@ -5099,7 +5141,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     }
 
     try {
-      setDealImage(await resizeDealImage(file))
+      setDealImage(await resizeListingImage(file))
 
       setError("")
     } catch (e) {
@@ -5232,7 +5274,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
             id="business-details"
             className="admin-card admin-business-create form-grid"
             ref={businessDraft.ref}
-            onChange={businessDraft.save}
+            onChange={() => businessDraft.save()}
             noValidate
             onSubmit={submitBusiness}
           >
@@ -5257,6 +5299,42 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                 maxLength={1000}
               />
             </label>
+            <div className="admin-business-photo">
+              <label className="field upload-field">
+                <span>Business photo <small className="admin-field-optional">Optional</small></span>
+                <input
+                  ref={businessPhotoInput}
+                  name="photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => void selectBusinessPhoto(event)}
+                  disabled={busy || preparingBusinessPhoto}
+                  aria-describedby={businessPhotoError ? "business-photo-help business-photo-error" : "business-photo-help"}
+                  aria-invalid={Boolean(businessPhotoError)}
+                />
+                <small id="business-photo-help">JPG, PNG, or WebP up to 8 MB.</small>
+              </label>
+              <input type="hidden" name="imageUrl" value={businessImage} />
+              {preparingBusinessPhoto && <small role="status">Preparing photo…</small>}
+              {businessPhotoError && <p className="notice notice-error" id="business-photo-error" role="alert">{businessPhotoError}</p>}
+              {businessImage && (
+                <>
+                  <img className="upload-thumb" src={businessImage} alt="Business photo preview" />
+                  <button
+                    type="button"
+                    className="action action-soft"
+                    disabled={busy || preparingBusinessPhoto}
+                    onClick={() => {
+                      if (businessPhotoInput.current) businessPhotoInput.current.value = ""
+                      saveBusinessImage("")
+                      setBusinessPhotoError("")
+                    }}
+                  >
+                    Remove photo
+                  </button>
+                </>
+              )}
+            </div>
             <label className="field">
               <span>Street address <small className="admin-field-optional">Optional</small></span>
               <input name="address" maxLength={200} placeholder="Street, city, state and ZIP" aria-describedby="business-address-help" />
@@ -5264,13 +5342,9 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
             </label>
             <div className="admin-business-options" aria-label="Optional business details" role="group">
               <details className="admin-business-option">
-                <summary>Website and image <CaretDown size={16} aria-hidden="true" /></summary>
+                <summary>Website <CaretDown size={16} aria-hidden="true" /></summary>
                 <div className="admin-business-option-fields">
-                  <div className="two">
-                    <Field label="Website URL" name="websiteUrl" type="url" placeholder="https://example.com" />
-                    <Field label="Image URL" name="imageUrl" placeholder="https://example.com/photo.jpg" maxLength={500} />
-                  </div>
-                  <small className="field-note">A TeachersVIP image is used until you add one.</small>
+                  <Field label="Website URL" name="websiteUrl" type="url" placeholder="https://example.com" />
                 </div>
               </details>
               <details className="admin-business-option">
@@ -5303,10 +5377,10 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
             <div className="admin-business-save">
               {businessError && <Notice kind="error">{businessError}</Notice>}
               <div className="admin-business-save-actions">
-                <button className="action action-gold" type="submit" disabled={busy}>
+                <button className="action action-gold" type="submit" disabled={busy || preparingBusinessPhoto}>
                   {busy ? "Saving…" : "Save & Create Deal"} <ArrowRight size={17} aria-hidden="true" />
                 </button>
-                <button className="action action-soft" type="submit" value="save-only" disabled={busy}>
+                <button className="action action-soft" type="submit" value="save-only" disabled={busy || preparingBusinessPhoto}>
                   Save Business Only
                 </button>
               </div>

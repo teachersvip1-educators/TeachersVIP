@@ -157,6 +157,38 @@ describe("Discover market catalog and interest", () => {
     expect(rows).toEqual([{ published: true, latitude: 29.7630899, longitude: -95.3645518 }])
   })
 
+  it("stores a business photo with the listing and serves it under the business's visibility rules", async () => {
+    const image = await readFile(new URL("../public/BattersAndBrunch.jpeg", import.meta.url))
+    const business = {
+      name: "Business Photo Test", category: "Dining", description: "A partner with an uploaded photo.",
+      imageUrl: "/teachersvip-logo.png",
+    }
+    const invalid = await request("POST", "/api/admin/businesses", {
+      ...business, photo: "data:image/jpeg;base64,Zm9v",
+    }, adminToken)
+    expect(invalid.statusCode).toBe(400)
+    expect(invalid.json().field).toBe("photo")
+
+    const created = await request("POST", "/api/admin/businesses", {
+      ...business, photo: `data:image/jpeg;base64,${image.toString("base64")}`,
+    }, adminToken)
+    expect(created.statusCode, created.body).toBe(200)
+    const { businessId } = created.json()
+    expect(businessId).toBe("business-photo-test")
+    const photoPath = `/api/businesses/${businessId}/photo`
+
+    const overview = (await request("GET", "/api/admin/overview", undefined, adminToken)).json()
+    expect(overview.businesses).toContainEqual(expect.objectContaining({ id: businessId, image_url: photoPath }))
+    const publicPhoto = await app.inject({ method: "GET", url: photoPath })
+    expect(publicPhoto.statusCode).toBe(200)
+    expect(publicPhoto.headers["content-type"]).toBe("image/jpeg")
+    expect(Buffer.compare(publicPhoto.rawPayload, image)).toBe(0)
+
+    expect((await request("PATCH", `/api/admin/businesses/${businessId}`, { published: false }, adminToken)).statusCode).toBe(200)
+    expect((await app.inject({ method: "GET", url: photoPath })).statusCode).toBe(404)
+    expect((await request("GET", photoPath, undefined, adminToken)).statusCode).toBe(200)
+  })
+
   it("generates business and offer IDs when the admin does not supply them", async () => {
     const business = {
       name: "Pickle Mania & Café", category: "Sports & Events", description: "Downtown pickleball facility.",

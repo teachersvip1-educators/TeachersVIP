@@ -678,6 +678,9 @@ h1, h2 { font-family: Oswald, sans-serif; }
 .admin-business-create { border: 1px solid #e2e8f0; }
 .admin-business-create textarea { min-height: 92px; }
 .admin-business-create .admin-field-optional { margin-left: 4px; color: #64748b; font-size: 11px; font-weight: 500; }
+.admin-business-photo { display: grid; gap: 10px; }
+.admin-business-photo .upload-thumb { max-width: 360px; object-fit: contain; }
+.admin-business-photo > button { justify-self: start; }
 .admin-business-options { border: 1px solid #e2e8f0; border-radius: 14px; }
 .admin-business-option + .admin-business-option { border-top: 1px solid #e2e8f0; }
 .admin-business-option > summary { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 15px; color: #1e293b; font-size: 13px; font-weight: 700; cursor: pointer; list-style: none; }

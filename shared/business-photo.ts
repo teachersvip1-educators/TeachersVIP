@@ -1,0 +1,4 @@
+export const BUSINESS_PHOTO_MAX_BYTES = 1024 * 1024
+export const BUSINESS_PHOTO_DATA_URL_PREFIX = "data:image/jpeg;base64,"
+export const BUSINESS_PHOTO_MAX_DATA_URL_LENGTH =
+  BUSINESS_PHOTO_DATA_URL_PREFIX.length + 4 * Math.ceil(BUSINESS_PHOTO_MAX_BYTES / 3)

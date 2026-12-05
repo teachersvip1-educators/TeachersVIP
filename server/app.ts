@@ -37,6 +37,11 @@ import { normalizeUsCity } from "../shared/us-city.js"
 import { isValidTimezone, withOpeningStatus } from "../shared/business-hours.js"
 import { DEFAULT_DISCOVER_MARKET, DISCOVER_MARKETS, LEGACY_DISCOVER_MARKET, findDiscoverMarket } from "../shared/discover-markets.js"
 import { PUBLIC_OFFERS, publicOfferPreviews, publicOffersForMarket } from "./public-offers.js"
+import {
+  BUSINESS_PHOTO_DATA_URL_PREFIX,
+  BUSINESS_PHOTO_MAX_BYTES,
+  BUSINESS_PHOTO_MAX_DATA_URL_LENGTH,
+} from "../shared/business-photo.js"
 
 const hoursIntervalSchema = z.object({
   open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -45,6 +50,21 @@ const hoursIntervalSchema = z.object({
 const dayHoursSchema = z.array(hoursIntervalSchema).max(4).optional()
 const openingHoursSchema = z.strictObject({ mon: dayHoursSchema, tue: dayHoursSchema, wed: dayHoursSchema, thu: dayHoursSchema, fri: dayHoursSchema, sat: dayHoursSchema, sun: dayHoursSchema }).nullable().optional()
 const timezoneSchema = z.string().trim().min(3).max(80).refine(isValidTimezone, { message: 'Enter a valid IANA timezone.' })
+const businessPhotoSchema = z.string().max(BUSINESS_PHOTO_MAX_DATA_URL_LENGTH).transform((value, context) => {
+  const encoded = value.slice(BUSINESS_PHOTO_DATA_URL_PREFIX.length)
+  const bytes = Buffer.from(encoded, "base64")
+  if (
+    !value.startsWith(BUSINESS_PHOTO_DATA_URL_PREFIX) ||
+    bytes.length < 4 || bytes.length > BUSINESS_PHOTO_MAX_BYTES ||
+    bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff ||
+    bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9 ||
+    bytes.toString("base64") !== encoded
+  ) {
+    context.addIssue({ code: "custom", message: "Choose a valid business photo." })
+    return z.NEVER
+  }
+  return bytes
+}).optional()
 
 const SESSION_COOKIE = "teachersvip_session"
 const usCitySchema = z.string().trim().min(2).max(100).transform((value, ctx) => {
@@ -149,6 +169,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
       category: "Category",
       description: "Description",
       imageUrl: "Image URL",
+      photo: "Business photo",
       websiteUrl: "Website URL",
       latitude: "Latitude",
       longitude: "Longitude",
@@ -210,6 +231,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
         "req.body.pin",
         "req.body.promoCode",
         "req.body.imageUrl",
+        "req.body.photo",
       ],
     },
     trustProxy: true,
@@ -2006,6 +2028,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           category: z.string().trim().min(2).max(60),
           description: z.string().trim().min(5).max(1000),
           imageUrl: z.string().trim().min(1).max(500),
+          photo: businessPhotoSchema,
           websiteUrl: z.url().nullable().optional(),
           distance: z.string().trim().max(120).nullable().optional(),
           hours: z.string().trim().max(120).nullable().optional(),
@@ -2054,7 +2077,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           body.name,
           body.category,
           body.description,
-          body.imageUrl,
+          body.photo ? `/api/businesses/${encodeURIComponent(body.id)}/photo` : body.imageUrl,
           body.websiteUrl || null,
           body.distance || null,
           body.hours || null,
@@ -2067,6 +2090,11 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
         ],
       )
       businessId = result.rows[0].id
+      if (body.photo)
+        await client.query(
+          "INSERT INTO business_photos(business_id,image_data) VALUES($1,$2)",
+          [businessId, body.photo],
+        )
       if (body.address || latitude != null)
         await client.query(
           `INSERT INTO business_locations(id,business_id,location_name,address,timezone,latitude,longitude,geofence_radius_m) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -2098,6 +2126,21 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       client.release()
     }
     return { ok: true, businessId, locationVerified: latitude != null }
+  })
+
+  app.get("/api/businesses/:id/photo", async (request, reply) => {
+    const { id } = parse(z.object({ id: z.string().min(1).max(80) }), request.params)
+    const result = await db.query<{ image_data: Uint8Array }>(
+      `SELECT photo.image_data FROM business_photos photo
+       JOIN businesses business ON business.id=photo.business_id
+       WHERE business.id=$1 AND (business.published OR $2::boolean)
+         AND business.image_url=$3`,
+      [id, isSuperadmin(request.currentUser), `/api/businesses/${encodeURIComponent(id)}/photo`],
+    )
+    const photo = result.rows[0]?.image_data
+    reply.header("Cache-Control", "no-store")
+    if (!photo) return reply.code(404).send({ error: "Business photo not found." })
+    return reply.type("image/jpeg").send(Buffer.from(photo))
   })
 
   app.get('/api/admin/businesses/:id/locations', async (request, reply) => {

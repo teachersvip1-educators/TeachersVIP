@@ -41,10 +41,10 @@ export function useBusinessDraft(userId: string) {
       }
     } catch { /* Storage may be unavailable; the form still works. */ }
   }, [key])
-  const save = () => {
+  const save = (updates: Record<string, string> = {}) => {
     if (!ref.current) return
-    const values = Object.fromEntries(new FormData(ref.current).entries())
-    try { sessionStorage.setItem(key, JSON.stringify(values)) } catch { /* Preserve the in-memory form. */ }
+    const values = Object.fromEntries([...new FormData(ref.current)].filter(([, value]) => typeof value === 'string'))
+    try { sessionStorage.setItem(key, JSON.stringify({ ...values, ...updates })) } catch { /* Preserve the in-memory form. */ }
   }
   const clear = () => { try { sessionStorage.removeItem(key) } catch { /* Optional draft storage. */ } }
   return { ref, save, clear }
