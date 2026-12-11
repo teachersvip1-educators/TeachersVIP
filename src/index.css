@@ -664,6 +664,7 @@ h1, h2 { font-family: Oswald, sans-serif; }
 .admin-eyebrow { color: #8c6b13; font-size: 11px; letter-spacing: .12em; font-weight: 800; }
 .admin-home-intro h2 { margin: 9px 0 10px; font: 600 clamp(30px,4vw,42px) Oswald; color: #10233e; }
 .admin-home-intro p, .admin-screen-help { color: #526174; font-size: 14px; line-height: 1.6; }
+.admin-catalog-search input { background: #fff; border-color: #d8e0e9; font-size: 16px; }
 .admin-primary-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
 .admin-primary-actions .action { display: inline-flex; align-items: center; justify-content: center; gap: 12px; width: auto; text-decoration: none; padding-inline: 20px; }
 .admin-home-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 30px; border-top: 1px solid #d3dce7; }

@@ -4068,6 +4068,9 @@ type AdminBusiness = {
   locations?: DealLocation[]
 }
 
+const normalizeCatalogSearch = (value: string) =>
+  value.toLowerCase().replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+
 type AdminDeal = {
   id: string
 
@@ -4726,6 +4729,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
   const [contentLoading, setContentLoading] = useState(true)
 
   const [businessError, setBusinessError] = useState("")
+  const [catalogSearch, setCatalogSearch] = useState("")
   const [businessOrderDraft, setBusinessOrderDraft] = useState<AdminBusiness[] | null>(null)
   const [savingBusinessOrder, setSavingBusinessOrder] = useState(false)
   const [businessOrderStatus, setBusinessOrderStatus] = useState("")
@@ -5186,6 +5190,21 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
       : null
 
   const displayedBusinesses = businessOrderDraft ?? businesses
+  const normalizedSearch = normalizeCatalogSearch(catalogSearch)
+  const catalogSearchTerms = normalizedSearch ? normalizedSearch.split(" ") : []
+  const searchingCatalog = catalogSearchTerms.length > 0
+  const matchesCatalogSearch = (...fields: (string | null | undefined)[]) => {
+    const searchable = normalizeCatalogSearch(fields.join(" "))
+    return catalogSearchTerms.every((term) => searchable.includes(term))
+  }
+  const visibleDeals = searchingCatalog
+    ? deals.filter((deal) => matchesCatalogSearch(deal.title, deal.business_name, deal.event_name, deal.id, OFFER_CTA_LABELS[deal.cta_type || "use_deal"]))
+    : deals
+  const matchingDealBusinesses = new Set(visibleDeals.map((deal) => deal.business_id))
+  const visibleBusinesses = searchingCatalog
+    ? displayedBusinesses.filter((business) =>
+        matchingDealBusinesses.has(business.id) || matchesCatalogSearch(business.name, business.category, business.address, business.id))
+    : displayedBusinesses
 
   const moveBusiness = (index: number, offset: number) => {
     const reordered = [...displayedBusinesses]
@@ -5277,14 +5296,25 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
         </Link>
       )}
       {view === "businesses-deals" && (
-        <div className="admin-primary-actions">
-          <Link className="action action-gold" to="/admin/businesses/new">
-            Add Business
-          </Link>
-          <Link className="action action-soft" to="/admin/deals/new">
-            Create Deal
-          </Link>
-        </div>
+        <>
+          <div className="admin-primary-actions">
+            <Link className="action action-gold" to="/admin/businesses/new">
+              Add Business
+            </Link>
+            <Link className="action action-soft" to="/admin/deals/new">
+              Create Deal
+            </Link>
+          </div>
+          <label className="field admin-catalog-search">
+            <span>Search businesses and deals</span>
+            <input
+              type="search"
+              value={catalogSearch}
+              placeholder="Business, offer or event name"
+              onChange={(event) => setCatalogSearch(event.target.value)}
+            />
+          </label>
+        </>
       )}
       {contentLoading && (
         <p className="admin-empty" role="status">
@@ -5803,7 +5833,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
             )}
             {businessOrderError && <p role="alert">{businessOrderError}</p>}
             <div className="admin-table">
-              {displayedBusinesses.map((business, index) => (
+              {visibleBusinesses.map((business, index) => (
                 <div className="admin-row" key={business.id}>
                   <div>
                     <strong>{business.name}</strong>
@@ -5826,10 +5856,10 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                     {business.published ? "Published" : "Hidden"}
                   </span>
                   <div className="admin-row-actions">
-                    <button type="button" className="action action-soft" aria-label={`Move ${business.name} up`} disabled={savingBusinessOrder || index === 0} onClick={() => moveBusiness(index, -1)}>
+                    <button type="button" className="action action-soft" aria-label={`Move ${business.name} up`} disabled={savingBusinessOrder || searchingCatalog || index === 0} onClick={() => moveBusiness(index, -1)}>
                       Move up
                     </button>
-                    <button type="button" className="action action-soft" aria-label={`Move ${business.name} down`} disabled={savingBusinessOrder || index === displayedBusinesses.length - 1} onClick={() => moveBusiness(index, 1)}>
+                    <button type="button" className="action action-soft" aria-label={`Move ${business.name} down`} disabled={savingBusinessOrder || searchingCatalog || index === displayedBusinesses.length - 1} onClick={() => moveBusiness(index, 1)}>
                       Move down
                     </button>
                     <Link className="action action-soft" to={`/admin/businesses/${encodeURIComponent(business.id)}/edit`}>Edit Business</Link>
@@ -5856,9 +5886,9 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                   </div>
                 </div>
               ))}
-              {!contentLoading && !businesses.length && (
-                <p className="admin-empty">
-                  No businesses yet. Choose Add Business to get started.
+              {!contentLoading && !visibleBusinesses.length && (
+                <p className="admin-empty" role="status">
+                  {searchingCatalog ? "No matching businesses." : "No businesses yet. Choose Add Business to get started."}
                 </p>
               )}
             </div>
@@ -5877,7 +5907,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
               </div>
             </div>
             <div className="admin-table">
-              {deals.map((deal) => (
+              {visibleDeals.map((deal) => (
                 <div className="admin-row" key={deal.id}>
                   <div>
                     <strong>{deal.title}</strong>
@@ -5908,8 +5938,10 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                   </div>
                 </div>
               ))}
-              {!contentLoading && !deals.length && (
-                <p className="admin-empty">No deals loaded yet.</p>
+              {!contentLoading && !visibleDeals.length && (
+                <p className="admin-empty" role="status">
+                  {searchingCatalog ? "No matching deals." : "No deals loaded yet."}
+                </p>
               )}
             </div>
           </section>
