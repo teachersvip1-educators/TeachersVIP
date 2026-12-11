@@ -76,7 +76,7 @@ describe("Discover market catalog and interest", () => {
     expect(deals.find((deal: { id: string }) => deal.id === "houston-test-event")).toEqual({
       id: "houston-test-event", title: "Houston event", channel: "in_person", category: "Dining",
       market_id: "houston", sponsored: false, giveaway: false, confirmed_rsvp_count: 0,
-      business_id: "market-test", business_name: "Market Test Café", image_url: "/teachersvip-logo.png",
+      business_id: "market-test", business_name: "Market Test Café", business_display_order: null, image_url: "/teachersvip-logo.png",
     })
     expect(publicOffers).toContainEqual({
       id: "childrens-museum-houston", businessName: "Children’s Museum Houston",
@@ -235,5 +235,56 @@ describe("Discover market catalog and interest", () => {
       .toBe("pickle-mania-and-cafe-15-off-for-all-educators-2")
     const rejected = await request("POST", "/api/admin/deals", { ...deal, id: "Pickle-ball-26" }, adminToken)
     expect(rejected.statusCode).toBe(400)
+  })
+
+  it("saves the business order for Discover and featured offers, with new partners appended", async () => {
+    const mo = "mo-brunch-brews"
+    const pincho = "pincho-conroe"
+    const newPartner = "aardvark-new-partner"
+    const orderPath = "/api/admin/businesses/order"
+    const adminOrder = async () => {
+      const response = await request("GET", "/api/admin/overview", undefined, adminToken)
+      expect(response.statusCode).toBe(200)
+      return response.json().businesses.map(({ id }: { id: string }) => id) as string[]
+    }
+    const catalogOrder = async (url: string, token?: string) => {
+      const response = token ? await request("GET", url, undefined, token) : await app.inject(url)
+      expect(response.statusCode).toBe(200)
+      return response.json().deals.map(({ business_id }: { business_id: string }) => business_id) as string[]
+    }
+    const previousBusinessIds = await adminOrder()
+    expect(previousBusinessIds).toEqual(expect.arrayContaining([mo, pincho]))
+    const businessIds = [pincho, mo, ...previousBusinessIds.filter(id => id !== mo && id !== pincho)]
+    const payload = { businessIds, previousBusinessIds }
+
+    expect((await app.inject({ method: "PUT", url: orderPath, payload })).statusCode).toBe(401)
+    expect((await request("PUT", orderPath, payload)).statusCode).toBe(403)
+    const duplicates = [pincho, pincho, ...businessIds.slice(2)]
+    expect((await request("PUT", orderPath, { ...payload, businessIds: duplicates }, adminToken)).statusCode).toBe(400)
+    expect(await adminOrder()).toEqual(previousBusinessIds)
+
+    const saved = await request("PUT", orderPath, payload, adminToken)
+    expect(saved.statusCode, saved.body).toBe(200)
+    expect(await adminOrder()).toEqual(businessIds)
+    expect((await request("PUT", orderPath, payload, adminToken)).statusCode).toBe(409)
+
+    for (const token of [undefined, educatorToken]) {
+      expect((await catalogOrder("/api/deals?market=houston", token)).slice(0, 2)).toEqual([pincho, mo])
+    }
+    expect((await catalogOrder("/api/deals?featured=true")).slice(0, 2)).toEqual([pincho, mo])
+
+    const created = await request("POST", "/api/admin/businesses", {
+      id: newPartner, name: "Aardvark New Partner", category: "Dining",
+      description: "A new business for educators.", imageUrl: "/teachersvip-logo.png",
+    }, adminToken)
+    expect(created.statusCode, created.body).toBe(200)
+    expect(await adminOrder()).toEqual([...businessIds, newPartner])
+
+    const revised = [mo, pincho, ...businessIds.slice(2), newPartner]
+    const savedAgain = await request("PUT", orderPath, {
+      businessIds: revised, previousBusinessIds: [...businessIds, newPartner],
+    }, adminToken)
+    expect(savedAgain.statusCode, savedAgain.body).toBe(200)
+    expect((await catalogOrder("/api/deals?featured=true")).slice(0, 2)).toEqual([mo, pincho])
   })
 })

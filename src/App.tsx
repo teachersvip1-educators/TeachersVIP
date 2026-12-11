@@ -281,7 +281,7 @@ type Deal = {
 }
 
 type DiscoverDeal = Pick<Deal, "id" | "title" | "channel" | "category" | "sponsored" | "giveaway" | "business_id" | "business_name" | "image_url" | "confirmed_rsvp_count"> &
-  Partial<Deal> & { market_id?: string }
+  Partial<Deal> & { market_id?: string; business_display_order?: number | null }
 
 type Card = {
   member_id: string
@@ -348,8 +348,8 @@ const DISCOVER_PRIORITY: Record<string, number> = {
 }
 
 function discoverRank(deal: DiscoverDeal) {
-  if (deal.id === "pincho-conroe-25-off") return 2.25
-  if (deal.id === "mo-brunch-brews-10-off") return 2.5
+  if (deal.id === "mo-brunch-brews-10-off") return 2.25
+  if (deal.id === "pincho-conroe-25-off") return 2.5
   return DISCOVER_PRIORITY[deal.business_id] ??
     (["Dining", "Coffee"].includes(deal.category) ? 2 : 3)
 }
@@ -402,7 +402,8 @@ function PublicHome() {
     api<{ deals: DiscoverDeal[] }>('/deals?featured=true').then(result => {
       if (!active) return
       const rsvpOffer = result.deals.find(offer => offer.confirmed_rsvp_count != null)
-      setOffers(rsvpOffer
+      const hasCustomOrder = result.deals.some(offer => offer.business_display_order != null)
+      setOffers(rsvpOffer && !hasCustomOrder
         ? [rsvpOffer, ...result.deals.filter(offer => offer.id !== rsvpOffer.id)]
         : result.deals)
     }).catch(() => { /* Keep the invitation visible if discovery is unavailable. */ })
@@ -2596,7 +2597,11 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
       (category === "All" || discoverCategory(d) === category) &&
       `${d.title} ${d.business_name}`.toLowerCase().includes(search)
     ),
-    orderedDeals = [...shown].sort((a, b) => discoverRank(a) - discoverRank(b)),
+    orderedDeals = [...shown].sort((a, b) => {
+      const aOrder = a.business_display_order ?? Number.MAX_SAFE_INTEGER
+      const bOrder = b.business_display_order ?? Number.MAX_SAFE_INTEGER
+      return aOrder - bOrder || discoverRank(a) - discoverRank(b)
+    }),
     activeDeals = orderedDeals.filter((d) => !d.used),
     activatedDeals = orderedDeals.filter((d) => d.used)
 
@@ -4721,6 +4726,10 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
   const [contentLoading, setContentLoading] = useState(true)
 
   const [businessError, setBusinessError] = useState("")
+  const [businessOrderDraft, setBusinessOrderDraft] = useState<AdminBusiness[] | null>(null)
+  const [savingBusinessOrder, setSavingBusinessOrder] = useState(false)
+  const [businessOrderStatus, setBusinessOrderStatus] = useState("")
+  const [businessOrderError, setBusinessOrderError] = useState("")
 
   const [dealError, setDealError] = useState("")
 
@@ -5175,6 +5184,49 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     view === "create-deal" && params.get("businessId")
       ? businesses.find((business) => business.id === params.get("businessId")) || null
       : null
+
+  const displayedBusinesses = businessOrderDraft ?? businesses
+
+  const moveBusiness = (index: number, offset: number) => {
+    const reordered = [...displayedBusinesses]
+    const destination = index + offset
+    const [business] = reordered.splice(index, 1)
+    reordered.splice(destination, 0, business)
+    setBusinessOrderDraft(reordered.some((business, position) => business.id !== businesses[position].id) ? reordered : null)
+    setBusinessOrderStatus("")
+    setBusinessOrderError("")
+  }
+
+  const saveBusinessOrder = async () => {
+    if (!businessOrderDraft || savingBusinessOrder) return
+    setSavingBusinessOrder(true)
+    setBusinessOrderStatus("")
+    setBusinessOrderError("")
+    try {
+      await api("/admin/businesses/order", {
+        method: "PUT",
+        body: JSON.stringify({
+          businessIds: businessOrderDraft.map(({ id }) => id),
+          previousBusinessIds: businesses.map(({ id }) => id),
+        }),
+      })
+      setBusinesses(businessOrderDraft)
+      setBusinessOrderDraft(null)
+      setBusinessOrderStatus("Business order saved.")
+    } catch (error) {
+      setBusinessOrderError((error as Error).message)
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          await load()
+          setBusinessOrderDraft(null)
+        } catch {
+          setBusinessOrderError("The business list changed. Refresh this page to load the latest order.")
+        }
+      }
+    } finally {
+      setSavingBusinessOrder(false)
+    }
+  }
 
   const toggleBusiness = async (business: AdminBusiness) => {
     try {
@@ -5733,11 +5785,25 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
               <Storefront size={22} />
               <div>
                 <h2>Business Partners</h2>
-                <p>Hide a business to remove all of its deals from Discover.</p>
+                <p>Move businesses to set the order of their offers on Discover and in Featured Educator Offers.</p>
               </div>
             </div>
+            {businessOrderDraft && (
+              <div className="admin-row-actions">
+                <button type="button" className="action action-navy" disabled={savingBusinessOrder} onClick={() => void saveBusinessOrder()}>
+                  {savingBusinessOrder ? "Saving…" : "Save order"}
+                </button>
+                <button type="button" className="action action-soft" disabled={savingBusinessOrder} onClick={() => {
+                  setBusinessOrderDraft(null)
+                  setBusinessOrderError("")
+                }}>
+                  Cancel
+                </button>
+              </div>
+            )}
+            {businessOrderError && <p role="alert">{businessOrderError}</p>}
             <div className="admin-table">
-              {businesses.map((business) => (
+              {displayedBusinesses.map((business, index) => (
                 <div className="admin-row" key={business.id}>
                   <div>
                     <strong>{business.name}</strong>
@@ -5760,6 +5826,12 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                     {business.published ? "Published" : "Hidden"}
                   </span>
                   <div className="admin-row-actions">
+                    <button type="button" className="action action-soft" aria-label={`Move ${business.name} up`} disabled={savingBusinessOrder || index === 0} onClick={() => moveBusiness(index, -1)}>
+                      Move up
+                    </button>
+                    <button type="button" className="action action-soft" aria-label={`Move ${business.name} down`} disabled={savingBusinessOrder || index === displayedBusinesses.length - 1} onClick={() => moveBusiness(index, 1)}>
+                      Move down
+                    </button>
                     <Link className="action action-soft" to={`/admin/businesses/${encodeURIComponent(business.id)}/edit`}>Edit Business</Link>
                     <Link className="action action-soft" to={`/admin/businesses/${encodeURIComponent(business.id)}`}>View Business</Link>
                     <Link
@@ -5776,6 +5848,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                     </Link>
                     <button
                       className="action action-soft"
+                      disabled={Boolean(businessOrderDraft) || savingBusinessOrder}
                       onClick={() => void toggleBusiness(business)}
                     >
                       {business.published ? "Hide" : "Publish"}
@@ -5789,6 +5862,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                 </p>
               )}
             </div>
+            <div role="status">{businessOrderStatus}</div>
           </section>
         </>
       )}

@@ -1173,7 +1173,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       optionalQuery(
         db.query(`SELECT b.id,b.name,b.category,b.description,b.image_url,b.website_url,b.distance,b.hours,b.is_open,b.opening_hours,b.hours_timezone,b.address,b.latitude,b.longitude,b.published,
         COALESCE((SELECT json_agg(json_build_object('id',l.id,'name',l.location_name,'address',l.address,'timezone',l.timezone,'radiusMeters',l.geofence_radius_m,'latitude',l.latitude,'longitude',l.longitude) ORDER BY l.created_at) FROM business_locations l WHERE l.business_id=b.id AND l.active),'[]'::json) locations
-        FROM businesses b ORDER BY b.name`),
+        FROM businesses b ORDER BY b.display_order NULLS LAST,b.name,b.id`),
         { rows: [] } as { rows: unknown[] },
       ),
       optionalQuery(
@@ -2011,6 +2011,52 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       if (!taken.rows.length) return id
     }
   }
+
+  app.put("/api/admin/businesses/order", async (request, reply) => {
+    const admin = requireSuperadmin(request)
+    const order = z.array(z.string().min(1)).min(2)
+    const { businessIds, previousBusinessIds } = parse(
+      z.object({ businessIds: order, previousBusinessIds: order }),
+      request.body,
+    )
+    const requestedIds = new Set(businessIds)
+    const client = await db.connect()
+    try {
+      await client.query("BEGIN")
+      await client.query("SELECT pg_advisory_xact_lock(900017, 2)")
+      const current = await client.query<{ id: string }>(
+        "SELECT id FROM businesses ORDER BY display_order NULLS LAST,name,id",
+      )
+      const currentIds = current.rows.map(({ id }) => id)
+      if (currentIds.length !== previousBusinessIds.length ||
+          currentIds.some((id, index) => id !== previousBusinessIds[index])) {
+        await client.query("ROLLBACK")
+        return reply.code(409).send({ error: "The business list changed. Review the latest order and try again." })
+      }
+      if (businessIds.length !== currentIds.length || currentIds.some(id => !requestedIds.has(id))) {
+        await client.query("ROLLBACK")
+        return reply.code(400).send({ error: "Include every business exactly once." })
+      }
+      await client.query(
+        `UPDATE businesses b SET display_order=ordered.position::int
+         FROM unnest($1::text[]) WITH ORDINALITY AS ordered(id, position)
+         WHERE b.id=ordered.id AND b.display_order IS DISTINCT FROM ordered.position`,
+        [businessIds],
+      )
+      await client.query(
+        `INSERT INTO admin_audit_log(id,user_id,action,entity_type,entity_id,metadata)
+         VALUES($1,$2,'reordered','business','display-order',$3)`,
+        [randomUUID(), admin.id, JSON.stringify({ businessIds })],
+      )
+      await client.query("COMMIT")
+      return { ok: true }
+    } catch (error) {
+      await client.query("ROLLBACK")
+      throw error
+    } finally {
+      client.release()
+    }
+  })
 
   app.post("/api/admin/businesses", async (request) => {
     requireSuperadmin(request)
@@ -2851,7 +2897,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       EXISTS(SELECT 1 FROM deal_activations a WHERE a.deal_id=d.id AND a.user_id=$6 AND a.outcome='successful') used` : ""
     const result = await db.query(
       `SELECT d.id,d.title,d.channel,d.category,d.market_id,d.sponsored,d.giveaway,${confirmedRsvpCount},
-      b.id business_id,b.name business_name,COALESCE(d.image_url,b.image_url) image_url${details}
+      b.id business_id,b.name business_name,b.display_order business_display_order,COALESCE(d.image_url,b.image_url) image_url${details}
       FROM deals d JOIN businesses b ON b.id=d.business_id
       WHERE d.published AND b.published AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())
       AND ($1::text IS NULL OR d.category=$1) AND ($2::text IS NULL OR d.channel=$2)
@@ -2859,7 +2905,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       AND ($4::text IS NULL OR d.market_id=$4)
       AND (NOT $5::boolean${showDetails ? " OR EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$6)" : ""})
       ${query.featured ? "AND d.featured" : ""}
-      ORDER BY d.featured DESC,d.sponsored DESC,b.name`,
+      ORDER BY ${query.saved ? "" : "b.display_order NULLS LAST,"} d.featured DESC,d.sponsored DESC,b.name,d.id`,
       [
         query.category ?? null,
         query.channel ?? null,
