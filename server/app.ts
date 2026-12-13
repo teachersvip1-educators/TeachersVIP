@@ -7,6 +7,7 @@ import cookie from "@fastify/cookie"
 import helmet from "@fastify/helmet"
 import rateLimit from "@fastify/rate-limit"
 import fastifyStatic from "@fastify/static"
+import { registerSiteSeo } from "./site-seo.js"
 import { Resend } from "resend"
 import { z } from "zod"
 import type { Config } from "./config.js"
@@ -3779,7 +3780,13 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     "../dist",
   )
   if (config.NODE_ENV === "production" || existsSync(root)) {
-    app.register(fastifyStatic, { root, wildcard: false })
+    app.register(fastifyStatic, {
+      root,
+      wildcard: false,
+      index: false,
+      globIgnore: ["robots.txt"],
+    })
+    registerSiteSeo(app, root, config.NODE_ENV === "production")
     app.setNotFoundHandler((request, reply) =>
       request.url.startsWith("/api/")
         ? reply.code(404).send({ error: "Not found." })
