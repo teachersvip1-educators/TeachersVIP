@@ -6,7 +6,7 @@ import { AdminApprovedEducators } from "./AdminEducators"
 import Catering, { AdminCatering } from "./Catering"
 import UpcomingPartners, { upcomingPartnersFor } from "./UpcomingPartners"
 import PublicOfferCard, { PublicOfferArtwork, PublicOfferDetails, publicOfferPath } from "./PublicOffer"
-import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer"
+import { TRAVEL_AND_HOTELS, type PublicOffer, type PublicOfferPreview } from "../shared/public-offer"
 import { BUSINESS_PHOTO_DATA_URL_PREFIX, BUSINESS_PHOTO_MAX_DATA_URL_LENGTH } from "../shared/business-photo"
 import {
   useCallback,
@@ -2640,6 +2640,8 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
       "All",
 
       "Food & Drink",
+
+      TRAVEL_AND_HOTELS,
 
       "Catering",
 

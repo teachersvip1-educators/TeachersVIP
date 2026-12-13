@@ -1,4 +1,4 @@
-import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer.js"
+import { TRAVEL_AND_HOTELS, type PublicOffer, type PublicOfferPreview } from "../shared/public-offer.js"
 
 const TEACHER_TUESDAYS = {
   title: "Teacher Tuesdays",
@@ -166,11 +166,22 @@ export const PUBLIC_OFFERS: readonly PublicOffer[] = [
     providerUrl: "https://nmwa.org/visit/visitor-faqs/",
   },
   {
+    id: "the-woodlands-resort",
+    marketIds: ["houston"],
+    businessName: "The Woodlands Resort",
+    title: "10% off your resort stay",
+    category: TRAVEL_AND_HOTELS,
+    location: "The Woodlands, TX",
+    details: "Book a new stay through the resort’s teacher discount page and show a valid teacher badge at check-in. Taxes and resort fees are excluded from the discount.",
+    providerUrl: "https://woodlandsresort.com/offers/teachers-discount/",
+    providerLabel: "Book the teacher rate",
+  },
+  {
     id: "holland-america-line",
     marketIds: "all",
     businessName: "Holland America Line",
     title: "$100 onboard credit per stateroom",
-    category: "Services",
+    category: TRAVEL_AND_HOTELS,
     location: "Nationwide",
     details: "Active and retired U.S. educators can verify their status through Holland America Line’s verification form. The credit applies to select new cruise bookings, with a limit of one US$100 credit per stateroom.",
     providerUrl: "https://offers.sheerid.com/holland-america/teacher/",
@@ -181,7 +192,7 @@ export const PUBLIC_OFFERS: readonly PublicOffer[] = [
     marketIds: "all",
     businessName: "Norwegian Cruise Line",
     title: "Up to 15% off select staterooms",
-    category: "Services",
+    category: TRAVEL_AND_HOTELS,
     location: "Nationwide",
     featured: true,
     details: "Verify your educator status through ID.me in My NCL to see eligible rates at checkout. The limited-time discount of up to 15% is the total educator discount on eligible staterooms and select sailings, subject to availability. The standard educator rate offers up to 5% off eligible cruise fares. Free at Sea can be combined on qualifying bookings.",

@@ -11,6 +11,7 @@ describe("public offers by market", () => {
       "dave-and-busters-houston",
       "half-price-books",
       "texas-de-brazil",
+      "the-woodlands-resort",
       ...nationwideOfferIds,
     ])
   })
@@ -40,10 +41,11 @@ describe("public offers by market", () => {
     ])
   })
 
-  it("shows both cruise offers once in all locations and present or future markets", () => {
+  it("shows the Woodlands resort in Houston and both cruises in every Travel & Hotels catalog", () => {
     for (const marketId of [undefined, ...DISCOVER_MARKETS.map(market => market.id), "new-market"]) {
-      const cruiseOffers = publicOfferPreviews(marketId).filter(offer => nationwideOfferIds.includes(offer.id))
-      expect(cruiseOffers.map(offer => offer.id)).toEqual(nationwideOfferIds)
+      const travelOffers = publicOfferPreviews(marketId).filter(offer => offer.category === "Travel & Hotels")
+      const resortOffers = marketId === undefined || marketId === "houston" ? ["the-woodlands-resort"] : []
+      expect(travelOffers.map(offer => offer.id)).toEqual([...resortOffers, ...nationwideOfferIds])
     }
     expect(publicOffersForMarket("new-market").map(offer => offer.id)).toEqual(nationwideOfferIds)
   })
