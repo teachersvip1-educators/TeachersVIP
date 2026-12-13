@@ -6,10 +6,11 @@ export type PublicOfferPreview = {
   title: string
   category: "Food & Drink" | "Shopping" | "Services" | "Sports & Events"
   location: string
+  featured?: true
 }
 
 export type PublicOffer = PublicOfferPreview & {
-  marketIds: readonly DiscoverMarketId[]
+  marketIds: readonly DiscoverMarketId[] | "all"
   details: string
   providerUrl: string
   providerLabel?: string

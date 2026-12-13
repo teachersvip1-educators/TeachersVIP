@@ -2,13 +2,25 @@ import { ArrowRight, ArrowSquareOut, MapPin } from "@phosphor-icons/react"
 import { Link } from "react-router-dom"
 import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer"
 
-function PublicOfferArtwork({ offer, detail = false }: { offer: PublicOfferPreview; detail?: boolean }) {
+export function publicOfferPath(offer: PublicOfferPreview) {
+  return `/deals/public-${offer.id}`
+}
+
+export function PublicOfferArtwork({
+  offer,
+  detail = false,
+  alt = "",
+}: {
+  offer: PublicOfferPreview
+  detail?: boolean
+  alt?: string
+}) {
   return (
     <div className={detail ? "deal-detail-media" : "deal-image public-offer-image"}>
-      <span className="public-offer-banner">Public Offer</span>
+      <span className="public-offer-banner">{offer.featured ? "Featured Public Offer" : "Public Offer"}</span>
       <img
         src={`/public-offers/${offer.id}.jpg`}
-        alt=""
+        alt={alt}
         width={1280}
         height={720}
         loading={detail ? "eager" : "lazy"}
@@ -20,7 +32,7 @@ function PublicOfferArtwork({ offer, detail = false }: { offer: PublicOfferPrevi
 export default function PublicOfferCard({ offer, preview }: { offer: PublicOfferPreview | PublicOffer; preview: boolean }) {
   return (
     <article className="deal-card">
-      <Link to={`/deals/public-${offer.id}`}>
+      <Link to={publicOfferPath(offer)}>
         <PublicOfferArtwork offer={offer} />
         <div className="deal-copy">
           <small>{offer.category}</small>

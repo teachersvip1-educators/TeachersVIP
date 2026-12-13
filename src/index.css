@@ -434,6 +434,22 @@ h1, h2 { font-family: Oswald, sans-serif; }
 .auth-content { flex: 1; display: flex; flex-direction: column; }
 .auth-content > .form-grid { width: 100%; }
 .auth-footer { margin-top: auto !important; padding-top: 24px; }
+.auth-page-with-offer { grid-template-columns: minmax(0, 520px) minmax(0, 445px); justify-content: center; gap: 28px; }
+.auth-page-with-offer .auth-card { min-height: 0; }
+.auth-featured-offer { width: 100%; min-width: 0; }
+.auth-featured-offer .deal-card { color: #06101e; }
+.auth-featured-offer .public-offer-image { aspect-ratio: auto; }
+.auth-featured-offer .public-offer-image img { height: auto; }
+.auth-featured-offer .deal-card > a:focus-visible { outline: 3px solid #d4af37; outline-offset: -3px; }
+@media (max-width: 800px) {
+  .auth-page-with-offer { grid-template-columns: minmax(0, 520px); align-content: center; gap: 16px; padding: 20px 16px; }
+  .auth-page-with-offer .auth-card { padding: 22px 20px; border: 1px solid #d4af3766; border-radius: 22px; }
+  .auth-page-with-offer .auth-card > .brand { margin-bottom: 12px; }
+  .auth-page-with-offer .auth-card > .shield { display: none; }
+  .auth-page-with-offer .auth-card h1 { margin-top: 4px; }
+  .auth-page-with-offer .auth-card > p { margin-bottom: 14px; }
+  .auth-page-with-offer .auth-footer { padding-top: 14px; }
+}
 .city-autocomplete { position: relative; }
 .city-suggestions { max-height: 260px; overflow-y: auto; }
 .city-suggestions button[aria-selected="true"] { color: #06101e; background: #f5d061; }
@@ -520,6 +536,7 @@ h1, h2 { font-family: Oswald, sans-serif; }
 .public-collage figure a { display: block; aspect-ratio: 3 / 2; overflow: hidden; border: 1px solid #ffffff20; border-radius: 16px; background: #10233e; box-shadow: 0 22px 55px #0007; }
 .public-collage > .notice { grid-column: 1 / -1; }
 .public-collage img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.public-collage .public-offer-image { height: 100%; }
 .public-collage figure a:focus-visible { outline: 2px solid #f5d061; outline-offset: -3px; }
 .public-collage-controls { display: none; }
 .public-proof { display: grid; grid-template-columns: repeat(3,1fr); border-top: 1px solid #ffffff14; border-bottom: 1px solid #ffffff14; background: #0a1728; }

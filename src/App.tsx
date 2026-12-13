@@ -5,7 +5,7 @@ import { AdminOfferEditor } from "./AdminOfferEditor"
 import { AdminApprovedEducators } from "./AdminEducators"
 import Catering, { AdminCatering } from "./Catering"
 import UpcomingPartners, { upcomingPartnersFor } from "./UpcomingPartners"
-import PublicOfferCard, { PublicOfferDetails } from "./PublicOffer"
+import PublicOfferCard, { PublicOfferArtwork, PublicOfferDetails, publicOfferPath } from "./PublicOffer"
 import type { PublicOffer, PublicOfferPreview } from "../shared/public-offer"
 import { BUSINESS_PHOTO_DATA_URL_PREFIX, BUSINESS_PHOTO_MAX_DATA_URL_LENGTH } from "../shared/business-photo"
 import {
@@ -398,10 +398,19 @@ function PublicHeader({ verificationPending = false }: { verificationPending?: b
   )
 }
 
+type FeaturedOffers = { deals: DiscoverDeal[]; publicOffers: PublicOfferPreview[] }
+
+const FEATURED_OFFERS_PATH = "/deals?featured=true"
+
 function PublicHome() {
-  const [offers, setOffers] = useState<DiscoverDeal[]>([])
+  const [featuredOffers, setFeaturedOffers] = useState<FeaturedOffers>({ deals: [], publicOffers: [] })
   const [activeFlyer, setActiveFlyer] = useState(0)
   const flyers = useRef<HTMLDivElement>(null)
+  const offers = [
+    ...featuredOffers.deals.slice(0, 1),
+    ...featuredOffers.publicOffers,
+    ...featuredOffers.deals.slice(1),
+  ]
   function moveFlyer(index: number) {
     const track = flyers.current
     const flyer = track?.children[index] as HTMLElement | undefined
@@ -409,13 +418,14 @@ function PublicHome() {
   }
   useEffect(() => {
     let active = true
-    api<{ deals: DiscoverDeal[] }>('/deals?featured=true').then(result => {
+    api<FeaturedOffers>(FEATURED_OFFERS_PATH).then(result => {
       if (!active) return
       const rsvpOffer = result.deals.find(offer => offer.confirmed_rsvp_count != null)
       const hasCustomOrder = result.deals.some(offer => offer.business_display_order != null)
-      setOffers(rsvpOffer && !hasCustomOrder
+      const deals = rsvpOffer && !hasCustomOrder
         ? [rsvpOffer, ...result.deals.filter(offer => offer.id !== rsvpOffer.id)]
-        : result.deals)
+        : result.deals
+      setFeaturedOffers({ deals, publicOffers: result.publicOffers })
     }).catch(() => { /* Keep the invitation visible if discovery is unavailable. */ })
     return () => { active = false }
   }, [])
@@ -457,12 +467,22 @@ function PublicHome() {
             tabIndex={0}
             aria-label="Featured educator offers"
           >
-            {offers.map((offer, index) => <figure key={offer.id} className={index === 0 ? 'public-collage-main' : ''}>
-              <div className="public-collage-count"><RsvpCountBadge count={offer.confirmed_rsvp_count} /></div>
-              <Link to={`/deals/${offer.id}`}>
-                <img src={offer.image_url} alt={`${offer.title} at ${offer.business_name}`} loading={index > 2 ? "lazy" : undefined} />
-              </Link>
-            </figure>)}
+            {offers.map((offer, index) => (
+              <figure key={offer.id} className={index === 0 ? "public-collage-main" : undefined}>
+                {"businessName" in offer ? (
+                  <Link to={publicOfferPath(offer)}>
+                    <PublicOfferArtwork offer={offer} alt={`${offer.title} at ${offer.businessName}`} />
+                  </Link>
+                ) : (
+                  <>
+                    <div className="public-collage-count"><RsvpCountBadge count={offer.confirmed_rsvp_count} /></div>
+                    <Link to={`/deals/${offer.id}`}>
+                      <img src={offer.image_url} alt={`${offer.title} at ${offer.business_name}`} loading={index > 2 ? "lazy" : undefined} />
+                    </Link>
+                  </>
+                )}
+              </figure>
+            ))}
             {!offers.length && <div className="notice"><strong>Local perks are on the way.</strong><p>Join TeachersVIP to discover offers from participating US businesses as they launch.</p></div>}
           </div>
           {offers.length > 1 && <div className="public-collage-controls">
@@ -1199,15 +1219,17 @@ function AuthFrame({
   title,
 
   intro,
+  featuredOffer,
 }: {
   children: ReactNode
 
   title: string
 
   intro: string
+  featuredOffer?: PublicOfferPreview
 }) {
   return (
-    <main className="auth-page">
+    <main className={featuredOffer ? "auth-page auth-page-with-offer" : "auth-page"}>
       <section className="auth-card">
         <Logo light />
         <div className="shield">✓</div>
@@ -1216,6 +1238,11 @@ function AuthFrame({
         <div className="auth-content">{children}</div>
         <small className="auth-footer">Free for educators. Always.</small>
       </section>
+      {featuredOffer && (
+        <aside className="auth-featured-offer" aria-label="Featured educator offer">
+          <PublicOfferCard offer={featuredOffer} preview />
+        </aside>
+      )}
     </main>
   )
 }
@@ -1784,7 +1811,19 @@ function SignIn({ refresh }: { refresh: RefreshSession }) {
   const viewingOffer = returnTo?.startsWith("/deals/")
   const navigate = useNavigate(),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false)
+    [busy, setBusy] = useState(false),
+    [featuredOffer, setFeaturedOffer] = useState<PublicOfferPreview>()
+
+  useEffect(() => {
+    if (returnTo) return
+    const controller = new AbortController()
+    void api<FeaturedOffers>(FEATURED_OFFERS_PATH, { signal: controller.signal })
+      .then(result => {
+        if (!controller.signal.aborted) setFeaturedOffer(result.publicOffers[0])
+      })
+      .catch(() => { /* The sign-in form remains available when offers cannot be loaded. */ })
+    return () => controller.abort()
+  }, [returnTo])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1819,6 +1858,7 @@ function SignIn({ refresh }: { refresh: RefreshSession }) {
     <AuthFrame
       title={viewingOffer ? "Sign in to view this offer" : "Welcome Back"}
       intro={viewingOffer ? "You’ll return to this offer after signing in." : "Sign in to your TeachersVIP account."}
+      featuredOffer={returnTo ? undefined : featuredOffer}
     >
       <form className="form-grid" onSubmit={submit}>
         <Field label="Email address" name="email" type="email" required />
@@ -2687,6 +2727,9 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
                 <span>{availableCount}</span>
               </div>
               <section className="deal-grid">
+                {shownPublicOffers.filter(offer => offer.featured).map(offer => (
+                  <PublicOfferCard key={offer.id} offer={offer} preview={!user} />
+                ))}
                 {activeDeals.map((d) => (
                   <DealCard
                     key={d.id}
@@ -2696,7 +2739,9 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
                     onReview={user ? () => navigate(`/deals/${d.id}#business-reviews`) : undefined}
                   />
                 ))}
-                {shownPublicOffers.map((offer) => <PublicOfferCard key={offer.id} offer={offer} preview={!user} />)}
+                {shownPublicOffers.filter(offer => !offer.featured).map(offer => (
+                  <PublicOfferCard key={offer.id} offer={offer} preview={!user} />
+                ))}
               </section>
             </section>
           )}

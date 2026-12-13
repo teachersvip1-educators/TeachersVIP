@@ -2979,12 +2979,12 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
         ...(showDetails ? [request.currentUser!.id] : []),
       ],
     )
-    const publicOffers = showDetails
-      ? (query.market ? publicOffersForMarket(query.market) : PUBLIC_OFFERS)
-      : publicOfferPreviews(query.market)
+    const publicOffers = query.saved ? [] : showDetails
+      ? publicOffersForMarket(query.market, query.featured)
+      : publicOfferPreviews(query.market, query.featured)
     return reply.header("Cache-Control", "no-store").send({
       deals: showDetails ? result.rows.map(withOpeningStatus) : result.rows,
-      publicOffers: query.saved || query.featured ? [] : publicOffers,
+      publicOffers,
     })
   })
 

@@ -98,7 +98,11 @@ describe("Discover market catalog and interest", () => {
     const featuredCatalog = async () => {
       const response = await app.inject("/api/deals?featured=true")
       expect(response.statusCode).toBe(200)
-      expect(response.json().publicOffers).toEqual([])
+      expect(response.json().publicOffers).toEqual([{
+        id: "norwegian-cruise-line", businessName: "Norwegian Cruise Line",
+        title: "Up to 15% off select staterooms", category: "Services", location: "Nationwide",
+        featured: true,
+      }])
       return response.json().deals.map((deal: { id: string }) => deal.id)
     }
 

@@ -165,15 +165,41 @@ export const PUBLIC_OFFERS: readonly PublicOffer[] = [
     details: "Select educator admission when reserving and bring a valid ID. Check the museum’s visitor FAQ for current prices and guest eligibility.",
     providerUrl: "https://nmwa.org/visit/visitor-faqs/",
   },
+  {
+    id: "holland-america-line",
+    marketIds: "all",
+    businessName: "Holland America Line",
+    title: "$100 onboard credit per stateroom",
+    category: "Services",
+    location: "Nationwide",
+    details: "Active and retired U.S. educators can verify their status through Holland America Line’s verification form. The credit applies to select new cruise bookings, with a limit of one US$100 credit per stateroom.",
+    providerUrl: "https://offers.sheerid.com/holland-america/teacher/",
+    providerLabel: "Verify with Holland America",
+  },
+  {
+    id: "norwegian-cruise-line",
+    marketIds: "all",
+    businessName: "Norwegian Cruise Line",
+    title: "Up to 15% off select staterooms",
+    category: "Services",
+    location: "Nationwide",
+    featured: true,
+    details: "Verify your educator status through ID.me in My NCL to see eligible rates at checkout. The limited-time discount of up to 15% is the total educator discount on eligible staterooms and select sailings, subject to availability. The standard educator rate offers up to 5% off eligible cruise fares. Free at Sea can be combined on qualifying bookings.",
+    providerUrl: "https://www.ncl.com/teachers",
+    providerLabel: "Verify through My NCL",
+  },
 ]
 
-export function publicOffersForMarket(marketId: string): PublicOffer[] {
-  return PUBLIC_OFFERS.filter((offer) => offer.marketIds.some(id => id === marketId))
+export function publicOffersForMarket(marketId?: string, featuredOnly = false): PublicOffer[] {
+  return PUBLIC_OFFERS.filter((offer) =>
+    (!featuredOnly || offer.featured) &&
+    (!marketId || offer.marketIds === "all" || offer.marketIds.some(id => id === marketId))
+  )
 }
 
-export function publicOfferPreviews(marketId?: string): PublicOfferPreview[] {
-  const offers = marketId ? publicOffersForMarket(marketId) : PUBLIC_OFFERS
-  return offers.map(({ id, businessName, title, category, location }) => ({
+export function publicOfferPreviews(marketId?: string, featuredOnly = false): PublicOfferPreview[] {
+  return publicOffersForMarket(marketId, featuredOnly).map(({ id, businessName, title, category, location, featured }) => ({
     id, businessName, title, category, location,
+    ...(featured ? { featured } : {}),
   }))
 }
