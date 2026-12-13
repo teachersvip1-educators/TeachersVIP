@@ -2714,12 +2714,6 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
                 <span>{availableCount}</span>
               </div>
               <section className="deal-grid">
-                {shownPublicOffers.filter(offer => offer.featured).map(offer => (
-                  <PublicOfferCard key={offer.id} offer={offer} preview={!user} />
-                ))}
-                {shownPublicOffers.filter(offer => !offer.featured && offer.id === "holland-america-line").map(offer => (
-                  <PublicOfferCard key={offer.id} offer={offer} preview={!user} />
-                ))}
                 {activeDeals.map((d) => (
                   <DealCard
                     key={d.id}
@@ -2729,7 +2723,7 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
                     onReview={user ? () => navigate(`/deals/${d.id}#business-reviews`) : undefined}
                   />
                 ))}
-                {shownPublicOffers.filter(offer => !offer.featured && offer.id !== "holland-america-line").map(offer => (
+                {shownPublicOffers.map(offer => (
                   <PublicOfferCard key={offer.id} offer={offer} preview={!user} />
                 ))}
               </section>
