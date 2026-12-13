@@ -1224,17 +1224,15 @@ function AuthFrame({
   title,
 
   intro,
-  featuredOffer,
 }: {
   children: ReactNode
 
   title: string
 
   intro: string
-  featuredOffer?: PublicOfferPreview
 }) {
   return (
-    <main className={featuredOffer ? "auth-page auth-page-with-offer" : "auth-page"}>
+    <main className="auth-page">
       <section className="auth-card">
         <Logo light />
         <div className="shield">✓</div>
@@ -1243,11 +1241,6 @@ function AuthFrame({
         <div className="auth-content">{children}</div>
         <small className="auth-footer">Free for educators. Always.</small>
       </section>
-      {featuredOffer && (
-        <aside className="auth-featured-offer" aria-label="Featured educator offer">
-          <PublicOfferCard offer={featuredOffer} preview />
-        </aside>
-      )}
     </main>
   )
 }
@@ -1816,19 +1809,7 @@ function SignIn({ refresh }: { refresh: RefreshSession }) {
   const viewingOffer = returnTo?.startsWith("/deals/")
   const navigate = useNavigate(),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [featuredOffer, setFeaturedOffer] = useState<PublicOfferPreview>()
-
-  useEffect(() => {
-    if (returnTo) return
-    const controller = new AbortController()
-    void api<FeaturedOffers>(FEATURED_OFFERS_PATH, { signal: controller.signal })
-      .then(result => {
-        if (!controller.signal.aborted) setFeaturedOffer(result.publicOffers[0])
-      })
-      .catch(() => { /* The sign-in form remains available when offers cannot be loaded. */ })
-    return () => controller.abort()
-  }, [returnTo])
+    [busy, setBusy] = useState(false)
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1863,7 +1844,6 @@ function SignIn({ refresh }: { refresh: RefreshSession }) {
     <AuthFrame
       title={viewingOffer ? "Sign in to view this offer" : "Welcome Back"}
       intro={viewingOffer ? "You’ll return to this offer after signing in." : "Sign in to your TeachersVIP account."}
-      featuredOffer={returnTo ? undefined : featuredOffer}
     >
       <form className="form-grid" onSubmit={submit}>
         <Field label="Email address" name="email" type="email" required />
