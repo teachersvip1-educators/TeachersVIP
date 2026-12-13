@@ -2,17 +2,17 @@ import { createHash, randomUUID } from "node:crypto"
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import type { CateringRequest } from "../shared/catering.js"
-import { DEFAULT_DISCOVER_MARKET, DISCOVER_MARKETS, LEGACY_DISCOVER_MARKET } from "../shared/discover-markets.js"
+import { DEFAULT_DISCOVER_MARKET } from "../shared/discover-markets.js"
+import { discoverMarketSchema, requireDiscoverMarket } from "./discover-markets.js"
 import type { DbPool } from "./db/pool.js"
 
 type Authorize = (request: FastifyRequest) => { id: string }
 export type CateringNotification = CateringRequest & { quote_email: string }
 type SendNotification = (request: CateringNotification) => Promise<boolean>
-const marketSchema = z.enum([...DISCOVER_MARKETS.map(m => m.id), LEGACY_DISCOVER_MARKET.id])
 const businessParams = z.object({ businessId: z.string().min(1).max(160) })
 const optionalText = (max: number) => z.string().trim().max(max).default("")
 const profileSchema = z.object({
-  market: marketSchema,
+  market: discoverMarketSchema,
   serviceArea: z.string().trim().min(2).max(500),
   perk: z.string().trim().min(2).max(1000),
   minimumGuests: z.number().int().min(1).max(100000).nullable().default(null),
@@ -70,7 +70,8 @@ export function registerCateringRoutes(app: FastifyInstance, db: DbPool, require
   }
 
   app.get("/api/catering", async (request, reply) => {
-    const { market } = parse(z.object({ market: marketSchema.default(DEFAULT_DISCOVER_MARKET.id) }), request.query)
+    const { market } = parse(z.object({ market: discoverMarketSchema.default(DEFAULT_DISCOVER_MARKET.id) }), request.query)
+    await requireDiscoverMarket(db, market)
     const result = await db.query(`SELECT ${fields} FROM catering_profiles c JOIN businesses b ON b.id=c.business_id
       WHERE c.published AND b.published AND c.market_id=$1 ORDER BY b.name,c.business_id`, [market])
     return reply.header("Cache-Control", "no-store").send({ listings: result.rows })
@@ -89,6 +90,7 @@ export function registerCateringRoutes(app: FastifyInstance, db: DbPool, require
     const admin = requireSuperadmin(request)
     const { businessId } = parse(businessParams, request.params)
     const body = parse(profileSchema, request.body)
+    await requireDiscoverMarket(db, body.market)
     const business = await db.query("SELECT id FROM businesses WHERE id=$1", [businessId])
     if (!business.rows.length) throw fail("Business not found.", 404)
     await db.query(`INSERT INTO catering_profiles(business_id,market_id,service_area,perk,minimum_guests,lead_time,delivery_options,quote_email,published)
@@ -109,14 +111,15 @@ export function registerCateringRoutes(app: FastifyInstance, db: DbPool, require
     const prior = await db.query("SELECT id,business_id,request_fingerprint,status FROM catering_requests WHERE user_id=$1 AND request_key=$2", [user.id,body.requestKey])
     let saved = prior.rows[0]
     if (!saved) {
-      const profile = await db.query(`SELECT c.*,b.name FROM catering_profiles c JOIN businesses b ON b.id=c.business_id
+      const profile = await db.query(`SELECT c.*,b.name,b.hours_timezone FROM catering_profiles c JOIN businesses b ON b.id=c.business_id
         WHERE c.business_id=$1 AND c.published AND b.published`, [businessId])
       const listing = profile.rows[0]
       if (!listing) throw fail("This business is not currently accepting catering requests.", 404)
       if (listing.minimum_guests && body.guestCount < listing.minimum_guests)
         throw Object.assign(fail(`This business requires at least ${listing.minimum_guests} guests.`, 400), { field: "guestCount" })
-      const timeZone = ["houston","dallas-fort-worth","new-orleans","nashville","chicago"].includes(listing.market_id)
-        ? "America/Chicago" : listing.market_id === "phoenix" ? "America/Phoenix" : "America/New_York"
+      const timeZone = listing.hours_timezone && listing.hours_timezone !== "UTC" ? listing.hours_timezone :
+        ["houston","dallas-fort-worth","new-orleans","nashville","chicago"].includes(listing.market_id)
+          ? "America/Chicago" : ["phoenix", "mesa"].includes(listing.market_id) ? "America/Phoenix" : "America/New_York"
       const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
       if (body.eventDate < today) throw Object.assign(fail("Choose today or a future event date.", 400), { field: "eventDate" })
       const inserted = await db.query(`INSERT INTO catering_requests(id,business_id,user_id,request_key,request_fingerprint,business_name,market_id,quote_email,

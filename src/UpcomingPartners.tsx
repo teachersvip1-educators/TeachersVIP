@@ -36,23 +36,18 @@ export function upcomingPartnersFor(category: string, search: string) {
   )
 }
 
-export default function UpcomingPartners({ category, search }: { category: string; search: string }) {
-  const partners = upcomingPartnersFor(category, search)
+export default function UpcomingPartners({ partners }: { partners: ReturnType<typeof upcomingPartnersFor> }) {
   if (!partners.length) return null
-  return <section className="upcoming-partners" aria-labelledby="upcoming-heading">
-    <div className="section-heading"><h2 id="upcoming-heading">Coming soon to TeachersVIP</h2><span>{partners.length}</span></div>
-    <p className="upcoming-intro">A preview of what’s next. These offers are not available yet; locations and launch details will be announced.</p>
-    <div className="upcoming-grid">
-      {partners.map(partner => <article className="upcoming-card" key={partner.name}>
-        <img src={partner.image} alt={`${partner.name} — coming soon. ${partner.perk}.`} loading="lazy" width="1536" height="1024" />
-        <div className="upcoming-copy">
-          <span className="upcoming-label">Coming soon · {partner.category}</span>
-          <h3>{partner.name}</h3>
-          <strong>{partner.perk}</strong>
-          <small>Planned educator offer</small>
-          <p>{partner.description}</p>
-        </div>
-      </article>)}
-    </div>
-  </section>
+  return <div className="upcoming-grid">
+    {partners.map(partner => <article className="upcoming-card" key={partner.name}>
+      <img src={partner.image} alt={`${partner.name} — coming soon. ${partner.perk}.`} loading="lazy" width="1536" height="1024" />
+      <div className="upcoming-copy">
+        <span className="upcoming-label">Coming soon · {partner.category}</span>
+        <h3>{partner.name}</h3>
+        <strong>{partner.perk}</strong>
+        <small>Planned educator offer</small>
+        <p>{partner.description}</p>
+      </div>
+    </article>)}
+  </div>
 }

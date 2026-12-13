@@ -3,6 +3,7 @@ import { Link } from "react-router-dom"
 import { api } from "./lib/api"
 import { focusApiError, validateAdminForm } from "./lib/admin-form"
 import { CategorySelect, OfferMarketSelect } from "./AdminWorkspace"
+import { DeleteCatalogEntry, OfferSectionSelect, offerPlacement } from "./AdminCatalogControls"
 import { OFFER_CTA_LABELS, type OfferCtaType } from "../shared/offer-cta"
 
 type Offer = {
@@ -13,7 +14,7 @@ type Offer = {
   redemptionValue: string; promoCode: string; display_ttl_seconds: number | null;
   usage_limit_count: number | null; usage_limit_period: string; usage_limit_scope: string;
   tracking_mode: string; estimated_savings_cents: number; locationIds: string[];
-  featured: boolean; sponsored: boolean; giveaway: boolean; published: boolean;
+  featured: boolean; sponsored: boolean; giveaway: boolean; published: boolean; coming_soon: boolean;
 }
 type Location = { id: string; name: string; address: string | null }
 const localDate = (value: string | null) => {
@@ -51,9 +52,11 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
       restrictions: text("restrictions"),
     }
     const featured = data.has("featured")
-    const basicChanges = { ...wording, featured }
+    const placement = offerPlacement(data.get("placement"))
+    const basicChanges = { ...wording, featured, market: text("market"), ...placement }
+    const baseline = { ...offer, market: offer.market_id, comingSoon: offer.coming_soon }
     const changedFields = Object.fromEntries(
-      Object.entries(basicChanges).filter(([name, value]) => value !== offer[name as keyof typeof basicChanges]),
+      Object.entries(basicChanges).filter(([name, value]) => value !== baseline[name as keyof typeof basicChanges]),
     )
     setError("")
     setMessage("")
@@ -64,7 +67,7 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
     setBusy(true)
     try {
       await api(`/admin/deals/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(copyOnly ? changedFields : {
-        ...wording, category: text("category"), market: text("market"),
+        ...basicChanges, category: text("category"),
         ctaType: cta, eventName: text("eventName") || null,
         eventDateTime: text('eventDateTime') || null, eventLocation: text('eventLocation') || null,
         channel, imageUrl: text("imageUrl") || null, startsAt: date("startsAt"), endsAt: date("endsAt"),
@@ -74,9 +77,9 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
           usageLimitPeriod: text("usageLimitPeriod"), usageLimitCount: text("usageLimitPeriod") === "none" ? null : Number(text("usageLimitCount")),
           usageLimitScope: text("usageLimitScope"), trackingMode: channel === "online" ? "online" : text("trackingMode"),
           estimatedSavingsCents: Math.round(Number(text("savings")) * 100) } : {}),
-        featured, sponsored: data.has("sponsored"), giveaway: data.has("giveaway"), published: data.has("published"),
+        sponsored: data.has("sponsored"), giveaway: data.has("giveaway"),
       }) })
-      setOffer({ ...offer, ...basicChanges })
+      setOffer({ ...offer, ...wording, featured, market_id: basicChanges.market, published: placement.published, coming_soon: placement.comingSoon })
       setMessage("Offer changes saved.")
     } catch (e) { setError((e as Error).message); focusApiError(form, e) }
     finally { setBusy(false) }
@@ -95,15 +98,18 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
   if (copyOnly) return <section className="admin-card admin-business-detail">
     <Link to="/admin/businesses-deals">← Business Partners</Link>
     <h2>{offer.title}</h2>
+    <p>Offer ID: {offer.id}</p>
     <form className="admin-form" onSubmit={save} onChange={() => setMessage("")} noValidate>
       {field("Offer title", "title", offer.title, "text", true)}
       {descriptionField}
       {restrictionsField}
+      <OfferMarketSelect defaultValue={offer.market_id} />
+      <OfferSectionSelect published={offer.published} comingSoon={offer.coming_soon} />
       <label className="check">
         <input name="featured" type="checkbox" defaultChecked={offer.featured} disabled={busy} />
         <span>Show in Featured Educator Offers</span>
       </label>
-      <p className="field-note">Published, active offers can appear in this section on the homepage.</p>
+      <p className="field-note">Only available deals appear in Featured Educator Offers.</p>
       {feedback}
       <div className="admin-row-actions">
         <button type="submit" className="action action-gold" disabled={busy}>{busy ? "Saving…" : "Save Offer Changes"}</button>
@@ -111,12 +117,14 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
       </div>
     </form>
     <Link to={"/admin/businesses/" + encodeURIComponent(offer.business_id) + "/edit"}>Business and offer settings</Link>
+    <DeleteCatalogEntry kind="offer" id={id} name={offer.title} disabled={busy} />
   </section>
   return <form className="admin-form admin-offer-edit" onSubmit={save} onChange={() => setMessage("")} noValidate>
     <h3>Edit offer: {offer.title}</h3>
     <p>Offer ID: {offer.id}. <Link to={"/admin/deals/" + encodeURIComponent(id) + "/edit"}>Edit Discover wording</Link></p>
     {field("Offer title", "title", offer.title, "text", true)}
     <OfferMarketSelect defaultValue={offer.market_id} />
+    <OfferSectionSelect published={offer.published} comingSoon={offer.coming_soon} />
     <label className="field"><span>CTA type</span><select value={cta} onChange={e => setCta(e.target.value as OfferCtaType)}>{Object.entries(OFFER_CTA_LABELS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
     {field("Event name", "eventName", offer.event_name, "text", cta !== "use_deal")}
     {cta !== 'use_deal' && <>
@@ -143,7 +151,7 @@ export function AdminOfferEditor({ id, businessId, locations = [], copyOnly = fa
       {channel === "in_person" && select("Tracking setup", "trackingMode", offer.tracking_mode === "enhanced_pos" ? "enhanced_pos" : "standard_geolocation", [["standard_geolocation","Standard geolocation"],["enhanced_pos","Enhanced POS tracking"]])}
       {field("Estimated savings ($)", "savings", offer.estimated_savings_cents / 100, "number")}
     </> : <p className="notice">This CTA collects verified educator interest. It does not use geolocation, redemption codes or deal activation limits.</p>}
-    {(["featured","sponsored","giveaway","published"] as const).map(name => <label className="check" key={name}><input name={name} type="checkbox" defaultChecked={offer[name]} /><span>{name === "featured" ? "Show in Featured Educator Offers" : name === "sponsored" ? "Sponsored placement" : name === "giveaway" ? "Giveaway" : "Published"}</span></label>)}
+    {(["featured","sponsored","giveaway"] as const).map(name => <label className="check" key={name}><input name={name} type="checkbox" defaultChecked={offer[name]} /><span>{name === "featured" ? "Show in Featured Educator Offers" : name === "sponsored" ? "Sponsored placement" : "Giveaway"}</span></label>)}
     {feedback}
     <button type="submit" className="action action-gold" disabled={busy}>{busy ? "Saving…" : "Save Offer Changes"}</button>
     <Link to={`/admin/locations/new?businessId=${encodeURIComponent(businessId ?? offer.business_id)}`}>Add a participating location</Link>

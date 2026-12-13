@@ -109,7 +109,7 @@ export function registerOfferInterestRoutes(app: FastifyInstance, db: DbPool, re
     const eligible = await db.query(
       `SELECT d.id,d.event_date_time,d.event_location FROM deals d JOIN businesses b ON b.id=d.business_id
        WHERE d.id=$1 AND d.cta_type<>'use_deal' AND d.published AND b.published
-       AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())`, [id],
+       AND (d.coming_soon OR d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())`, [id],
     )
     if (!eligible.rows.length) return reply.code(404).send({ error: 'This interest offer is not available.' })
     const inserted = await db.query(
@@ -118,7 +118,7 @@ export function registerOfferInterestRoutes(app: FastifyInstance, db: DbPool, re
        FROM users u JOIN member_cards c ON c.user_id=u.id AND c.status='active'
        CROSS JOIN deals d JOIN businesses b ON b.id=d.business_id
        WHERE u.id=$2 AND u.educator_verified_at IS NOT NULL AND d.id=$3 AND d.cta_type<>'use_deal' AND d.published AND b.published
-       AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())
+       AND (d.coming_soon OR d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())
        ON CONFLICT(user_id,deal_id) DO UPDATE SET cta_type=EXCLUDED.cta_type,member_id=EXCLUDED.member_id,full_name=EXCLUDED.full_name,email=EXCLUDED.email,business_name=EXCLUDED.business_name,event_name=EXCLUDED.event_name,submitted_at=now()
        WHERE EXCLUDED.cta_type='rsvp' AND offer_interest_submissions.cta_type<>'rsvp'
        RETURNING id,submitted_at,cta_type,email,event_name,business_name,deal_id,rsvp_confirmation_sent_at`, [randomUUID(), user.id, id],

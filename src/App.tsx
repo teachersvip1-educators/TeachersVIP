@@ -1,4 +1,6 @@
 import { AdminBusiness } from "./AdminBusiness"
+import AdminDiscoverCities, { DiscoverCitiesProvider, useDiscoverCities } from "./DiscoverCities"
+import { OfferSectionSelect, offerPlacement, offerSection } from "./AdminCatalogControls"
 import { AdminOfferEditor } from "./AdminOfferEditor"
 import { AdminApprovedEducators } from "./AdminEducators"
 import Catering, { AdminCatering } from "./Catering"
@@ -34,6 +36,8 @@ import {
   BookmarkSimple,
   Buildings,
   CaretDown,
+  CaretLeft,
+  CaretRight,
   CheckCircle,
   Clock,
   Compass,
@@ -108,8 +112,6 @@ import {
 import { withOpeningStatus, type WeeklyHours } from "../shared/business-hours"
 import {
   DEFAULT_DISCOVER_MARKET,
-  DISCOVER_MARKETS,
-  findDiscoverMarket,
   type DiscoverMarket,
 } from "../shared/discover-markets"
 import { normalizeUsCity } from "../shared/us-city"
@@ -222,6 +224,7 @@ type Deal = {
   restrictions: string
 
   cta_type?: OfferCtaType
+  coming_soon?: boolean
 
   event_name?: string | null
 
@@ -397,6 +400,13 @@ function PublicHeader({ verificationPending = false }: { verificationPending?: b
 
 function PublicHome() {
   const [offers, setOffers] = useState<DiscoverDeal[]>([])
+  const [activeFlyer, setActiveFlyer] = useState(0)
+  const flyers = useRef<HTMLDivElement>(null)
+  function moveFlyer(index: number) {
+    const track = flyers.current
+    const flyer = track?.children[index] as HTMLElement | undefined
+    if (track && flyer) track.scrollTo({ left: flyer.offsetLeft })
+  }
   useEffect(() => {
     let active = true
     api<{ deals: DiscoverDeal[] }>('/deals?featured=true').then(result => {
@@ -436,6 +446,13 @@ function PublicHome() {
           <h2 className="public-offers-heading">Featured Educator Offers</h2>
           <div
             className="public-collage"
+            id="featured-flyers"
+            ref={flyers}
+            onScroll={event => {
+              const track = event.currentTarget
+              const second = track.children[1] as HTMLElement | undefined
+              if (second?.offsetLeft) setActiveFlyer(Math.min(offers.length - 1, Math.round(track.scrollLeft / second.offsetLeft)))
+            }}
             role="region"
             tabIndex={0}
             aria-label="Featured educator offers"
@@ -448,6 +465,10 @@ function PublicHome() {
             </figure>)}
             {!offers.length && <div className="notice"><strong>Local perks are on the way.</strong><p>Join TeachersVIP to discover offers from participating US businesses as they launch.</p></div>}
           </div>
+          {offers.length > 1 && <div className="public-collage-controls">
+            <button type="button" aria-controls="featured-flyers" aria-label="Previous featured offer" disabled={activeFlyer === 0} onClick={() => moveFlyer(activeFlyer - 1)}><CaretLeft size={20} /></button>
+            <button type="button" aria-controls="featured-flyers" aria-label="Next featured offer" disabled={activeFlyer >= offers.length - 1} onClick={() => moveFlyer(activeFlyer + 1)}><CaretRight size={20} /></button>
+          </div>}
         </div>
       </section>
       <section className="public-proof" aria-label="How TeachersVIP works">
@@ -2381,6 +2402,7 @@ function DealCard({
   onReview?: () => void
 }) {
   const isOpen = useOpeningStatus(deal)
+  const markets = useDiscoverCities()
   const preview = !onReview
   const showInterestLabel =
     isInterestCta(deal.cta_type) &&
@@ -2399,7 +2421,7 @@ function DealCard({
             alt=""
           />
           <span className="channel">
-            {deal.giveaway
+            {deal.coming_soon ? "Coming Soon" : deal.giveaway
               ? "Win"
               : deal.channel === "online"
                 ? "Online"
@@ -2441,7 +2463,7 @@ function DealCard({
               <>
                 <span>
                   <MapPin size={15} weight="fill" />
-                  {deal.distance || deal.address || findDiscoverMarket(deal.market_id)?.label || "Local offer"}
+                  {deal.distance || deal.address || markets.find(market => market.id === deal.market_id)?.label || "Local offer"}
                 </span>
                 {(deal.hours || deal.opening_hours) && (
                   <span className={isOpen === false ? "closed" : "open"}>
@@ -2484,22 +2506,20 @@ const DISCOVER_MARKET_STORAGE_KEY = "teachersvip-discover-market"
 
 function Discover({ user }: { user: SessionUser | null }) {
   const storageKey = user ? DISCOVER_MARKET_STORAGE_KEY : `${DISCOVER_MARKET_STORAGE_KEY}-preview`
-  const defaultMarket = user ? DEFAULT_DISCOVER_MARKET : null
-  const [market, setMarket] = useState(() => {
+  const markets = useDiscoverCities()
+  const [selection, setSelection] = useState(() => {
     try {
-      const savedMarket = localStorage.getItem(storageKey)
-      return DISCOVER_MARKETS.find(market => market.id === savedMarket) ?? defaultMarket
+      return localStorage.getItem(storageKey) ?? (user ? DEFAULT_DISCOVER_MARKET.id : "")
     } catch {
-      return defaultMarket
+      return user ? DEFAULT_DISCOVER_MARKET.id : ""
     }
   })
+  const market = markets.find(item => item.id === selection) ?? null
 
   const chooseMarket = (id: string) => {
-    const next = DISCOVER_MARKETS.find(market => market.id === id) ?? defaultMarket
-    setMarket(next)
+    setSelection(id)
     try {
-      if (next) localStorage.setItem(storageKey, next.id)
-      else localStorage.removeItem(storageKey)
+      localStorage.setItem(storageKey, id)
     } catch {
       // Browsing still works when storage is unavailable.
     }
@@ -2526,8 +2546,8 @@ function Discover({ user }: { user: SessionUser | null }) {
           value={market?.id ?? ""}
           onChange={(event) => chooseMarket(event.target.value)}
         >
-          {!user && <option value="">All locations</option>}
-          {DISCOVER_MARKETS.map(({ id, label }) => (
+          <option value="">All locations</option>
+          {markets.map(({ id, label }) => (
             <option key={id} value={id}>{label}</option>
           ))}
         </select>
@@ -2602,11 +2622,13 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
       const bOrder = b.business_display_order ?? Number.MAX_SAFE_INTEGER
       return aOrder - bOrder || discoverRank(a) - discoverRank(b)
     }),
-    activeDeals = orderedDeals.filter((d) => !d.used),
-    activatedDeals = orderedDeals.filter((d) => d.used)
+    activeDeals = orderedDeals.filter((d) => !d.used && !d.coming_soon),
+    activatedDeals = orderedDeals.filter((d) => d.used && !d.coming_soon),
+    upcomingDeals = orderedDeals.filter((d) => d.coming_soon)
 
   const loaded = !loading && !loadError
-  const upcomingCount = upcomingPartnersFor(category, q).length
+  const upcomingPartners = upcomingPartnersFor(category, q)
+  const upcomingCount = upcomingDeals.length + upcomingPartners.length
   const comingSoon = loaded && !deals.length && !publicOffers.length && market !== null && market.id !== DEFAULT_DISCOVER_MARKET.id
   const marketLabel = market ? ` in ${market.name}` : ""
   const availableCount = activeDeals.length + shownPublicOffers.length
@@ -2639,8 +2661,8 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
           />
         </label>
         <div className="chips">
-          {categories.filter((c) => user || c !== "Catering").map((c) => c === "Catering" && market ? (
-            <Link className="catering-category-link" key={c} to={`/catering?market=${encodeURIComponent(market.id)}`}>Catering <ArrowRight size={14} aria-hidden="true" /></Link>
+          {categories.filter((c) => user || c !== "Catering").map((c) => c === "Catering" ? (
+            <Link className="catering-category-link" key={c} to={market ? `/catering?market=${encodeURIComponent(market.id)}` : "/catering"}>Catering <ArrowRight size={14} aria-hidden="true" /></Link>
           ) : (
             <button
               className={category === c ? "active" : ""}
@@ -2699,7 +2721,19 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
           )}
         </>
       )}
-      <UpcomingPartners category={category} search={q} />
+      {upcomingCount > 0 && <section className="upcoming-partners" aria-labelledby="upcoming-heading">
+        <div className="section-heading"><h2 id="upcoming-heading">Coming Soon</h2><span>{upcomingCount}</span></div>
+        {upcomingDeals.length > 0 && <div className="deal-grid">
+          {upcomingDeals.map(deal => <DealCard
+            key={deal.id}
+            deal={deal}
+            onSave={user ? () => void toggle(deal) : undefined}
+            readOnly={user?.is_demo}
+            onReview={user ? () => navigate(`/deals/${deal.id}#business-reviews`) : undefined}
+          />)}
+        </div>}
+        <UpcomingPartners partners={upcomingPartners} />
+      </section>}
       {loaded && !comingSoon && !shown.length && !shownPublicOffers.length && !upcomingCount && (
         <Empty
           title={hasDeals ? "No matching deals" : `No deals available${marketLabel}`}
@@ -3183,9 +3217,17 @@ function DealDetail({ user }: { user: SessionUser }) {
   if (isInterestCta(deal.cta_type))
     return (
       <Page title={deal.business_name}>
+        {deal.coming_soon && <Notice>Coming Soon</Notice>}
         <OfferInterestDetail deal={deal} user={user} />
       </Page>
     )
+
+  if (deal.coming_soon) return <Page title={deal.business_name} action={<Link className="back-link" to="/deals">Back to deals</Link>}>
+    <section className="deal-detail">
+      <div className="deal-detail-media"><img src={deal.image_url} alt="" /></div>
+      <div className="detail-copy"><span className="interest-card-cta">Coming Soon</span><h2>{deal.title}</h2><p>{deal.description}</p></div>
+    </section>
+  </Page>
 
   const locations = deal.locations?.length
     ? deal.locations
@@ -4064,6 +4106,7 @@ type AdminBusiness = {
   address: string | null
 
   published: boolean
+  market_id: string | null
 
   locations?: DealLocation[]
 }
@@ -4103,6 +4146,8 @@ type AdminDeal = {
   image_url: string | null
 
   published: boolean
+  coming_soon: boolean
+  market_id: string
 }
 
 type VerificationCase = {
@@ -4276,7 +4321,7 @@ type CreatorNetworkFilterState = {
 }
 
 
-function resizeListingImage(file: File, cropToDealCard = true) {
+function resizeListingImage(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error("The image could not be read."))
@@ -4285,14 +4330,12 @@ function resizeListingImage(file: File, cropToDealCard = true) {
       image.onerror = () => reject(new Error("Please choose a valid image file."))
 
       image.onload = () => {
-        const scale = cropToDealCard
-          ? Math.max(1200 / image.width, 800 / image.height)
-          : Math.min(1, 1200 / image.width, 1200 / image.height)
+        const scale = Math.min(1, 1200 / image.width, 1200 / image.height)
         const drawWidth = image.width * scale
         const drawHeight = image.height * scale
         const canvas = document.createElement("canvas")
-        canvas.width = cropToDealCard ? 1200 : Math.max(1, Math.round(drawWidth))
-        canvas.height = cropToDealCard ? 800 : Math.max(1, Math.round(drawHeight))
+        canvas.width = Math.max(1, Math.round(drawWidth))
+        canvas.height = Math.max(1, Math.round(drawHeight))
 
         const context = canvas.getContext("2d")
         if (!context) return reject(new Error("Image processing is unavailable."))
@@ -4309,10 +4352,10 @@ function resizeListingImage(file: File, cropToDealCard = true) {
           )
 
           let data = canvas.toDataURL("image/jpeg", 0.84)
-          if (!cropToDealCard && data.length > BUSINESS_PHOTO_MAX_DATA_URL_LENGTH) {
+          if (data.length > BUSINESS_PHOTO_MAX_DATA_URL_LENGTH) {
             data = canvas.toDataURL("image/jpeg", 0.65)
             if (data.length > BUSINESS_PHOTO_MAX_DATA_URL_LENGTH)
-              return reject(new Error("Choose a smaller business photo."))
+              return reject(new Error("Choose a smaller image."))
           }
           resolve(data)
         } catch (error) {
@@ -4717,6 +4760,8 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     }
   }
 
+  const markets = useDiscoverCities()
+  const { state: catalogNavigation } = useLocation()
   const businessDraft = useBusinessDraft(userId)
   const [savedBusiness] = useState(() => readDraft(`teachersvip:business-draft:${userId}`))
   const [businessImage, setBusinessImage] = useState(
@@ -4751,6 +4796,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     savedDeal.channel || "in_person",
   )
 
+  const [placement, setPlacement] = useState(() => offerPlacement(savedDeal.placement ?? null))
   const interestOffer = isInterestCta(ctaType)
 
   const [businesses, setBusinesses] = useState<AdminBusiness[]>([]),
@@ -4910,7 +4956,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
     setBusinessPhotoError("")
     setPreparingBusinessPhoto(true)
     try {
-      saveBusinessImage(await resizeListingImage(file, false))
+      saveBusinessImage(await resizeListingImage(file))
     } catch (error) {
       input.value = ""
       setBusinessPhotoError(error instanceof Error ? error.message : "The photo could not be prepared.")
@@ -4959,6 +5005,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
 
           imageUrl: uploadedPhoto ? "/teachersvip-logo.png" : image || "/teachersvip-logo.png",
           photo: uploadedPhoto ? image : undefined,
+          market: value("market"),
 
           websiteUrl: value("websiteUrl") || null,
 
@@ -5050,7 +5097,8 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
 
         businessId: d.get("businessId"),
 
-        market: d.get("market"),
+        market: d.get("market") || undefined,
+        ...offerPlacement(d.get("placement")),
 
         title: d.get("title"),
 
@@ -5109,6 +5157,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
       form.reset()
 
       setCtaType("use_deal")
+      setPlacement(offerPlacement(null))
       setOfferBusinessId(params.get("businessId") || "")
       setOfferChannel("in_person")
 
@@ -5122,11 +5171,12 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
 
       restoredDeal.current = false
 
-      setDealMessage("Offer published to Discover.")
+      const savedPlacement = offerPlacement(d.get("placement"))
+      setDealMessage(`Offer saved as ${offerSection(savedPlacement.published, savedPlacement.comingSoon)}.`)
 
       await load().catch(() =>
         setDealMessage(
-          "Offer published successfully. Refresh the page to update the inventory.",
+          "Offer saved. Refresh the page to update the inventory.",
         ),
       )
     } catch (e) {
@@ -5373,6 +5423,8 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
               <Field label="Business name" name="name" minLength={2} maxLength={140} required />
               <CategorySelect existing={businesses.map((b) => b.category)} defaultValue={savedBusiness.category || ""} />
             </div>
+            <OfferMarketSelect defaultValue={savedBusiness.market || DEFAULT_DISCOVER_MARKET.id} />
+            <Link to="/admin/cities" onClick={() => businessDraft.save()}>Add a new city</Link>
             <label className="field">
               <span>Description</span>
               <textarea
@@ -5484,7 +5536,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
               <Tag size={22} />
               <div>
                 <h2>Create Deal</h2>
-                <p>New deals publish immediately after saving.</p>
+                <p>Choose a city and where the deal should appear on Discover.</p>
               </div>
             </div>
             
@@ -5560,8 +5612,11 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                 </p>
               </>
             )}
-            <OfferMarketSelect />
-            {!interestOffer && offerChannel === "in_person" && offerBusiness && !hasVerifiedLocation(offerBusiness) && (
+            <OfferMarketSelect defaultValue={savedDeal.market || ""} fallbackLabel={
+              `Use business city (${markets.find(market => market.id === (offerBusiness?.market_id ?? DEFAULT_DISCOVER_MARKET.id))?.label ?? offerBusiness?.market_id})`
+            } />
+            <OfferSectionSelect {...offerPlacement(savedDeal.placement ?? null)} onChange={setPlacement} />
+            {!interestOffer && placement.published && !placement.comingSoon && offerChannel === "in_person" && offerBusiness && !hasVerifiedLocation(offerBusiness) && (
               <Notice kind="error">
                 {offerBusiness.name} has no location with a map position yet, so
                 an in-person Use Deal offer cannot be published for it.{" "}
@@ -5778,7 +5833,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                 onChange={(event) => void uploadDealImage(event)}
               />
               <small>
-                Images are normalized to the same 3:2 deal-card frame.
+                Upload the complete flyer. The image keeps its original proportions.
               </small>
               {dealImage && (
                 <img
@@ -5803,7 +5858,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
             {dealError && <Notice kind="error">{dealError}</Notice>}
             {dealMessage && <Notice kind="success">{dealMessage}</Notice>}
             <Button type="submit" disabled={busy || !businesses.length}>
-              {busy ? "Saving…" : "Publish Offer"}
+              {busy ? "Saving…" : "Save Offer"}
             </Button>
           </form>
         )}
@@ -5815,9 +5870,11 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
               <Storefront size={22} />
               <div>
                 <h2>Business Partners</h2>
+                <Link to="/admin/cities">Manage Cities</Link>
                 <p>Move businesses to set the order of their offers on Discover and in Featured Educator Offers.</p>
               </div>
             </div>
+            {catalogNavigation?.deleted && <p role="status">{catalogNavigation.deleted} was permanently deleted.</p>}
             {businessOrderDraft && (
               <div className="admin-row-actions">
                 <button type="button" className="action action-navy" disabled={savingBusinessOrder} onClick={() => void saveBusinessOrder()}>
@@ -5837,8 +5894,10 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                 <div className="admin-row" key={business.id}>
                   <div>
                     <strong>{business.name}</strong>
+                    <span>Business ID: {business.id}</span>
                     <span>
                       {business.category} ·{" "}
+                      {business.market_id && `${markets.find(market => market.id === business.market_id)?.label ?? business.market_id} · `}
                       {business.address ||
                         (business.category === "Online"
                           ? "Online business"
@@ -5881,7 +5940,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                       disabled={Boolean(businessOrderDraft) || savingBusinessOrder}
                       onClick={() => void toggleBusiness(business)}
                     >
-                      {business.published ? "Hide" : "Publish"}
+                      {business.published ? "Hide Business" : "Publish Business"}
                     </button>
                   </div>
                 </div>
@@ -5903,7 +5962,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
               <Tag size={22} />
               <div>
                 <h2>Deals</h2>
-                <p>Publishing changes are reflected in Discover immediately.</p>
+                <p>Edit each offer to change its city or Discover section.</p>
               </div>
             </div>
             <div className="admin-table">
@@ -5911,15 +5970,16 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                 <div className="admin-row" key={deal.id}>
                   <div>
                     <strong>{deal.title}</strong>
+                    <span>Offer ID: {deal.id}</span>
                     <span>
                       {deal.business_name} · {deal.category} ·{" "}
-                      {OFFER_CTA_LABELS[deal.cta_type || "use_deal"]}
+                      {OFFER_CTA_LABELS[deal.cta_type || "use_deal"]} · {markets.find(market => market.id === deal.market_id)?.label ?? deal.market_id}
                     </span>
                   </div>
                   <span
                     className={`admin-status ${deal.published ? "live" : ""}`}
                   >
-                    {deal.published ? "Published" : "Hidden"}
+                    {offerSection(deal.published, deal.coming_soon)}
                   </span>
                   <div className="admin-row-actions">
                     <Link className="action action-soft" to={`/admin/deals/${encodeURIComponent(deal.id)}/edit`}>Edit Offer</Link>
@@ -5933,7 +5993,7 @@ function AdminPage({ userId, view }: { userId: string; view: string }) {
                       className="action action-soft"
                       onClick={() => void togglePublished(deal)}
                     >
-                      {deal.published ? "Hide" : "Publish"}
+                      {deal.published ? "Hide Offer" : "Publish Offer"}
                     </button>
                   </div>
                 </div>
@@ -7318,6 +7378,8 @@ function AdminRouter({ userId }: { userId: string }) {
   if (pathname === "/admin" || pathname === "/admin/")
     return <Navigate to="/admin/overview" replace />
 
+  if (view === "cities") return <Page title="Manage Cities"><AdminNavigation section="businesses-deals" /><AdminDiscoverCities /></Page>
+
   if (view === "businesses/new")
     return <AdminPage key={view} userId={userId} view="add-business" />
 
@@ -7542,7 +7604,7 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppRoutes />
+      <DiscoverCitiesProvider><AppRoutes /></DiscoverCitiesProvider>
     </BrowserRouter>
   )
 }

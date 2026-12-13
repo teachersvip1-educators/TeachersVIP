@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { ArrowLeft, ArrowRight, CaretDown, CheckCircle, ForkKnife, MapPin } from "@phosphor-icons/react"
 import { api, patch, post } from "./lib/api"
-import { DEFAULT_DISCOVER_MARKET, DISCOVER_MARKETS } from "../shared/discover-markets"
+import { DEFAULT_DISCOVER_MARKET } from "../shared/discover-markets"
+import { useDiscoverCities } from "./DiscoverCities"
 import type { CateringListing, CateringRequest } from "../shared/catering"
 
 type CateringMember = {
@@ -34,8 +35,9 @@ function eventDate(value: string) {
 
 export default function Catering({ user }: { user: CateringMember }) {
   const [params, setParams] = useSearchParams()
+  const markets = useDiscoverCities()
   const marketId = params.get("market") || savedMarket()
-  const market = DISCOVER_MARKETS.find(item => item.id === marketId) || DEFAULT_DISCOVER_MARKET
+  const market = markets.find(item => item.id === marketId) || DEFAULT_DISCOVER_MARKET
   const [result, setResult] = useState<{ market: string; listings: CateringListing[] } | null>(null)
   const [error, setError] = useState("")
   const [revision, setRevision] = useState(0)
@@ -71,7 +73,7 @@ export default function Catering({ user }: { user: CateringMember }) {
       <MapPin size={20} aria-hidden="true" />
       <span aria-hidden="true">Catering in <strong>{market.label}</strong></span><CaretDown size={16} aria-hidden="true" />
       <select aria-label="Catering market" value={market.id} onChange={event => chooseMarket(event.target.value)}>
-        {DISCOVER_MARKETS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        {markets.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
     </label>
     {error && <div className="notice notice-error" role="alert">{error}<button className="catering-text-button" onClick={() => { setError(""); setResult(null); setRevision(value => value + 1) }}>Try again</button></div>}
@@ -172,6 +174,7 @@ function QuoteForm({ listing, user, onClose }: { listing: CateringListing; user:
 }
 
 export function AdminCatering() {
+  const markets = useDiscoverCities()
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
   const [requests, setRequests] = useState<CateringRequest[]>([])
   const [selected, setSelected] = useState<AdminListing | null>(null)
@@ -219,12 +222,12 @@ export function AdminCatering() {
     {loading ? <p role="status">Loading catering workspace…</p> : catalogue && <>
       <section className="admin-card catering-profiles">
         <div className="catering-section-header"><div><span className="catering-eyebrow">Participating businesses</span><h2>Catering profiles</h2><p>Add catering to an existing partner without changing its main category.</p></div><button className="action action-soft" onClick={() => edit(null)}>New profile</button></div>
-        {catalogue.listings.length ? <div className="catering-profile-list">{catalogue.listings.map(listing => <article key={listing.business_id}><div><strong>{listing.name}</strong><span>{DISCOVER_MARKETS.find(market => market.id === listing.market_id)?.label || listing.market_id} · {listing.published ? "Published" : "Draft"}</span><p>{listing.perk}</p></div><button className="action action-soft" onClick={() => edit(listing)}>Edit</button></article>)}</div> : <p className="catering-muted">No catering profiles yet. Add a business under Business Partners, then set up its catering profile below.</p>}
+        {catalogue.listings.length ? <div className="catering-profile-list">{catalogue.listings.map(listing => <article key={listing.business_id}><div><strong>{listing.name}</strong><span>{markets.find(market => market.id === listing.market_id)?.label || listing.market_id} · {listing.published ? "Published" : "Draft"}</span><p>{listing.perk}</p></div><button className="action action-soft" onClick={() => edit(listing)}>Edit</button></article>)}</div> : <p className="catering-muted">No catering profiles yet. Add a business under Business Partners, then set up its catering profile below.</p>}
         <form className="form-grid catering-profile-form" key={selected?.business_id || "new"} ref={formRef} onSubmit={event => void save(event)}>
           <h3>{selected ? `Edit ${selected.name}` : "Add a catering profile"}</h3>
           <fieldset className="catering-fieldset" disabled={busy}>
             <div className="two"><label className="field"><span>Existing business</span><select name="businessId" defaultValue={selected?.business_id || ""} required><option value="">Select a business</option>{catalogue.businesses.map(business => <option key={business.id} value={business.id}>{business.name}{business.published ? "" : " (business hidden)"}</option>)}</select></label>
-              <label className="field"><span>Discover market</span><select name="market" defaultValue={selected?.market_id || DEFAULT_DISCOVER_MARKET.id}>{DISCOVER_MARKETS.map(market => <option key={market.id} value={market.id}>{market.label}</option>)}</select></label></div>
+              <label className="field"><span>Discover market</span><select name="market" defaultValue={selected?.market_id || DEFAULT_DISCOVER_MARKET.id}>{markets.map(market => <option key={market.id} value={market.id}>{market.label}</option>)}</select></label></div>
             <label className="field"><span>Service area</span><input name="serviceArea" defaultValue={selected?.service_area || ""} placeholder="Cities or neighborhoods served" maxLength={300} required /></label>
             <label className="field"><span>School / educator perk</span><textarea name="perk" defaultValue={selected?.perk || ""} placeholder="The confirmed discount or perk and its terms" maxLength={1000} required /></label>
             <div className="two"><label className="field"><span>Minimum guests <small>(optional)</small></span><input type="number" name="minimumGuests" defaultValue={selected?.minimum_guests ?? ""} min={1} max={100000} step={1} /></label>

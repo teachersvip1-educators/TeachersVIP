@@ -20,7 +20,8 @@ import { api, post } from "./lib/api"
 import { focusApiError, validateAdminForm } from "./lib/admin-form"
 
 import { BUSINESS_CATEGORIES } from "../shared/business-categories"
-import { DEFAULT_DISCOVER_MARKET, DISCOVER_MARKETS, LEGACY_DISCOVER_MARKET } from "../shared/discover-markets"
+import { DEFAULT_DISCOVER_MARKET, LEGACY_DISCOVER_MARKET } from "../shared/discover-markets"
+import { useDiscoverCities } from "./DiscoverCities"
 
 import {
   WEEK_DAYS,
@@ -169,15 +170,19 @@ export function AdminHomeContent() {
   )
 }
 
-export function OfferMarketSelect({ defaultValue = DEFAULT_DISCOVER_MARKET.id }: { defaultValue?: string }) {
+export function OfferMarketSelect({ defaultValue = DEFAULT_DISCOVER_MARKET.id, fallbackLabel }: { defaultValue?: string; fallbackLabel?: string }) {
+  const markets = useDiscoverCities()
   return (
     <label className="field">
-      <span>Discover market</span>
-      <select name="market" required defaultValue={defaultValue}>
+      <span>Discover city</span>
+      <select name="market" required={!fallbackLabel} defaultValue={defaultValue}>
+        {fallbackLabel && <option value="">{fallbackLabel}</option>}
         {defaultValue === LEGACY_DISCOVER_MARKET.id && (
           <option value={LEGACY_DISCOVER_MARKET.id}>{LEGACY_DISCOVER_MARKET.label}</option>
         )}
-        {DISCOVER_MARKETS.map(market => (
+        {defaultValue && defaultValue !== LEGACY_DISCOVER_MARKET.id && !markets.some(market => market.id === defaultValue) &&
+          <option key={defaultValue} value={defaultValue}>{defaultValue}</option>}
+        {markets.map(market => (
           <option key={market.id} value={market.id}>{market.label}</option>
         ))}
       </select>

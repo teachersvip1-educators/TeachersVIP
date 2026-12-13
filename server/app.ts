@@ -35,7 +35,9 @@ import { cateringRequestEmail } from "./emails/catering-request.js"
 import { rsvpConfirmationEmail } from "./emails/rsvp-confirmation.js"
 import { normalizeUsCity } from "../shared/us-city.js"
 import { isValidTimezone, withOpeningStatus } from "../shared/business-hours.js"
-import { DEFAULT_DISCOVER_MARKET, DISCOVER_MARKETS, LEGACY_DISCOVER_MARKET, findDiscoverMarket } from "../shared/discover-markets.js"
+import { DEFAULT_DISCOVER_MARKET } from "../shared/discover-markets.js"
+import { discoverMarketSchema, requireDiscoverMarket } from "./discover-markets.js"
+import { deleteCatalogEntry } from "./catalog-delete.js"
 import { PUBLIC_OFFERS, publicOfferPreviews, publicOffersForMarket } from "./public-offers.js"
 import {
   BUSINESS_PHOTO_DATA_URL_PREFIX,
@@ -74,9 +76,8 @@ const usCitySchema = z.string().trim().min(2).max(100).transform((value, ctx) =>
   return z.NEVER
 })
 const offersEmailSchema = z.email().max(254).transform(value => value.toLowerCase()).nullable().optional()
-const discoverMarketSchema = z.enum([...DISCOVER_MARKETS.map(market => market.id), LEGACY_DISCOVER_MARKET.id])
 const feedbackLocationSchema = z.union([
-  z.object({ market: discoverMarketSchema }),
+  z.object({ market: discoverMarketSchema, city: z.undefined().optional() }),
   z.object({ market: z.undefined().optional(), city: usCitySchema }),
 ])
 function safeMemberReturnTo(value: unknown) {
@@ -347,7 +348,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       `WITH live_deal AS (
          SELECT d.id,d.title,d.market_id,d.channel FROM deals d
          JOIN businesses b ON b.id=d.business_id AND b.published
-         WHERE d.id=$1 AND d.published AND (d.starts_at IS NULL OR d.starts_at<=now())
+         WHERE d.id=$1 AND d.published AND NOT d.coming_soon AND (d.starts_at IS NULL OR d.starts_at<=now())
            AND (d.ends_at IS NULL OR d.ends_at>now())
        ), subscribers AS (
          SELECT a.user_id,a.unsubscribe_token,a.market_id,NULL::text AS city
@@ -366,15 +367,15 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
          )
        )
        SELECT DISTINCT ON (a.user_id) a.user_id,COALESCE(u.offers_email,u.work_email,u.personal_email) email,
-         a.city,a.market_id,a.unsubscribe_token,d.title
+         COALESCE(m.label,a.city) AS city,a.market_id,a.unsubscribe_token,d.title
        FROM subscribers a JOIN users u ON u.id=a.user_id AND NOT u.is_demo
-       CROSS JOIN live_deal d
+       CROSS JOIN live_deal d LEFT JOIN discover_markets m ON m.id=a.market_id
        WHERE NOT EXISTS (SELECT 1 FROM city_deal_alert_deliveries x WHERE x.user_id=a.user_id AND x.deal_id=d.id)
        ORDER BY a.user_id,a.market_id NULLS LAST`,
       [dealId],
     )
     for (const recipient of recipients.rows) {
-      const city = findDiscoverMarket(recipient.market_id)?.label ?? recipient.city
+      const city = recipient.city
       try {
         const sent = await resend.emails.send({
           from: config.RESEND_FROM_EMAIL,
@@ -732,7 +733,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
   app.get("/health/ready", async (_request, reply) => {
     try {
       const schema = await db.query<{ ready: boolean }>(
-        "SELECT to_regclass('public.city_deal_alerts') IS NOT NULL AND to_regclass('public.business_review_comments') IS NOT NULL AND to_regclass('public.offer_interest_submissions') IS NOT NULL AND to_regclass('public.catering_profiles') IS NOT NULL AND to_regclass('public.catering_requests') IS NOT NULL AS ready",
+        "SELECT to_regclass('public.city_deal_alerts') IS NOT NULL AND to_regclass('public.business_review_comments') IS NOT NULL AND to_regclass('public.offer_interest_submissions') IS NOT NULL AND to_regclass('public.catering_profiles') IS NOT NULL AND to_regclass('public.catering_requests') IS NOT NULL AND to_regclass('public.discover_markets') IS NOT NULL AS ready",
       )
       if (!schema.rows[0]?.ready) throw new Error('Launch schema is unavailable')
       return { status: "ready" }
@@ -1171,14 +1172,14 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       activationMetrics,
     ] = await Promise.all([
       optionalQuery(
-        db.query(`SELECT b.id,b.name,b.category,b.description,b.image_url,b.website_url,b.distance,b.hours,b.is_open,b.opening_hours,b.hours_timezone,b.address,b.latitude,b.longitude,b.published,
+        db.query(`SELECT b.id,b.name,b.category,b.description,b.image_url,b.website_url,b.distance,b.hours,b.is_open,b.opening_hours,b.hours_timezone,b.address,b.latitude,b.longitude,b.published,b.market_id,
         COALESCE((SELECT json_agg(json_build_object('id',l.id,'name',l.location_name,'address',l.address,'timezone',l.timezone,'radiusMeters',l.geofence_radius_m,'latitude',l.latitude,'longitude',l.longitude) ORDER BY l.created_at) FROM business_locations l WHERE l.business_id=b.id AND l.active),'[]'::json) locations
         FROM businesses b ORDER BY b.display_order NULLS LAST,b.name,b.id`),
         { rows: [] } as { rows: unknown[] },
       ),
       optionalQuery(
         db.query(
-          `SELECT d.id,d.business_id,d.title,d.description,d.channel,d.category,d.restrictions,d.estimated_savings_cents,d.featured,d.sponsored,d.giveaway,d.image_url,d.published,d.starts_at,d.ends_at,d.created_at,d.redemption_method,d.display_ttl_seconds,d.usage_limit_count,d.usage_limit_period,d.usage_limit_scope,d.tracking_mode,d.cta_type,d.event_name,b.name business_name FROM deals d JOIN businesses b ON b.id=d.business_id ORDER BY d.created_at DESC`,
+          `SELECT d.id,d.business_id,d.title,d.description,d.channel,d.category,d.restrictions,d.estimated_savings_cents,d.featured,d.sponsored,d.giveaway,d.image_url,d.published,d.coming_soon,d.market_id,d.starts_at,d.ends_at,d.created_at,d.redemption_method,d.display_ttl_seconds,d.usage_limit_count,d.usage_limit_period,d.usage_limit_scope,d.tracking_mode,d.cta_type,d.event_name,b.name business_name FROM deals d JOIN businesses b ON b.id=d.business_id ORDER BY d.created_at DESC`,
         ),
         { rows: [] } as { rows: unknown[] },
       ),
@@ -1891,8 +1892,9 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
         )
       const first = applicationLocations.rows[0]
       const firstCoordinates = coordinateMap.get(first.id)!
+      await requireDiscoverMarket(client, body.market)
       await client.query(
-        `INSERT INTO businesses(id,name,category,description,image_url,website_url,address,latitude,longitude,published) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO businesses(id,name,category,description,image_url,website_url,address,latitude,longitude,published,market_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [
           body.businessId,
           application.business_name,
@@ -1904,6 +1906,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           firstCoordinates.latitude,
           firstCoordinates.longitude,
           body.publish,
+          body.market,
         ],
       )
       const operationalLocationIds: string[] = []
@@ -1997,6 +2000,34 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     }
   })
 
+  app.get("/api/discover-markets", async (_request, reply) => {
+    const { rows } = await db.query("SELECT id,name,label FROM discover_markets WHERE selectable ORDER BY display_order NULLS LAST,label,id")
+    return reply.header("Cache-Control", "no-store").send({ markets: rows })
+  })
+
+  app.post("/api/admin/discover-markets", async (request, reply) => {
+    const admin = requireSuperadmin(request)
+    const { name, region } = parse(z.object({
+      name: z.string().trim().min(2).max(80),
+      region: z.string().trim().min(2).max(40),
+    }), request.body)
+    const label = `${name}, ${region}`
+    const id = slugify(label, 100)
+    if (!id) return reply.code(400).send({ error: "Enter a city and state or region." })
+    const result = await db.query(
+      `WITH inserted AS (
+        INSERT INTO discover_markets(id,name,label) VALUES($1,$2,$3)
+        ON CONFLICT DO NOTHING RETURNING id,name,label
+      ), audited AS (
+        INSERT INTO admin_audit_log(id,user_id,action,entity_type,entity_id,metadata)
+        SELECT $4,$5,'created','discover_market',id,jsonb_build_object('label',label) FROM inserted
+      )
+      SELECT id,name,label FROM inserted`, [id,name,label,randomUUID(),admin.id],
+    )
+    if (!result.rows.length) return reply.code(409).send({ error: "This city is already in Discover." })
+    return reply.code(201).send({ market: result.rows[0] })
+  })
+
   const availableId = async (
     table: "businesses" | "deals",
     base: string,
@@ -2075,6 +2106,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           description: z.string().trim().min(5).max(1000),
           imageUrl: z.string().trim().min(1).max(500),
           photo: businessPhotoSchema,
+          market: discoverMarketSchema.optional(),
           websiteUrl: z.url().nullable().optional(),
           distance: z.string().trim().max(120).nullable().optional(),
           hours: z.string().trim().max(120).nullable().optional(),
@@ -2106,6 +2138,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
         statusCode: 400,
       })
     }
+    if (body.market) await requireDiscoverMarket(db, body.market)
     const located =
       body.address && body.latitude == null
         ? await geocodeStreetAddress(config, body.address)
@@ -2117,7 +2150,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     try {
       await client.query("BEGIN")
       const result = await client.query(
-        `INSERT INTO businesses(id,name,category,description,image_url,website_url,distance,hours,is_open,address,latitude,longitude,opening_hours,hours_timezone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+        `INSERT INTO businesses(id,name,category,description,image_url,website_url,distance,hours,is_open,address,latitude,longitude,opening_hours,hours_timezone,market_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [
           body.id,
           body.name,
@@ -2133,6 +2166,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           longitude,
           body.openingHours == null ? null : JSON.stringify(body.openingHours),
           body.timezone,
+          body.market ?? null,
         ],
       )
       businessId = result.rows[0].id
@@ -2242,6 +2276,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           distance: z.string().trim().max(120).nullable().optional(),
           hours: z.string().trim().max(120).nullable().optional(),
           openingHours: openingHoursSchema,
+          market: discoverMarketSchema.nullable().optional(),
           timezone: timezoneSchema.optional(),
           isOpen: z.boolean().nullable().optional(),
           address: z.string().trim().max(200).nullable().optional(),
@@ -2259,6 +2294,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       distance: "distance",
       hours: "hours",
       openingHours: "opening_hours",
+      market: "market_id",
       timezone: "hours_timezone",
       isOpen: "is_open",
       address: "address",
@@ -2267,10 +2303,12 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     const fields = Object.entries(body).filter(
       ([, value]) => value !== undefined,
     )
-    await db.query(
-      `UPDATE businesses SET ${fields.map(([field], index) => `${mappings[field]}=$${index + 1}`).join(",")} WHERE id=$${fields.length + 1}`,
+    if (body.market) await requireDiscoverMarket(db, body.market)
+    const updated = await db.query(
+      `UPDATE businesses SET ${fields.map(([field], index) => `${mappings[field]}=$${index + 1}`).join(",")} WHERE id=$${fields.length + 1} RETURNING id`,
       [...fields.map(([field, value]) => field === 'openingHours' && value != null ? JSON.stringify(value) : value), id],
     )
+    if (!updated.rows.length) throw Object.assign(new Error("Business not found."), { statusCode: 404 })
     await db.query(
       `INSERT INTO admin_audit_log(id,user_id,action,entity_type,entity_id,metadata) VALUES($1,$2,'updated','business',$3,$4)`,
       [
@@ -2282,6 +2320,17 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     )
     return { ok: true }
   })
+
+  for (const kind of ["business", "deal"] as const) {
+    const collection = kind === "business" ? "businesses" : "deals"
+    app.delete(`/api/admin/${collection}/:id`, async (request) => {
+      const admin = requireSuperadmin(request)
+      const { id } = parse(z.object({ id: z.string().min(1).max(100) }), request.params)
+      parse(z.object({ confirmation: z.literal("DELETE") }), request.body)
+      await deleteCatalogEntry(db, kind, id, admin.id)
+      return { ok: true }
+    })
+  }
 
   app.post("/api/admin/deals", async (request) => {
     requireSuperadmin(request)
@@ -2296,7 +2345,9 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
             .nullable()
             .optional(),
           businessId: z.string().trim().min(1).max(80),
-          market: discoverMarketSchema.default(DEFAULT_DISCOVER_MARKET.id),
+          market: discoverMarketSchema.optional(),
+          comingSoon: z.boolean().default(false),
+          published: z.boolean().default(true),
           ctaType: z.enum(['use_deal','join_waitlist','rsvp','get_launch_invite']).default('use_deal'),
           eventName: z.string().trim().min(2).max(160).nullable().optional(),
           eventDateTime: z.string().trim().max(200).nullable().optional(),
@@ -2399,8 +2450,12 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     const client = await db.connect()
     try {
       await client.query("BEGIN")
+      const business = await client.query<{ market_id: string | null }>("SELECT market_id FROM businesses WHERE id=$1 FOR KEY SHARE", [body.businessId])
+      if (!business.rows.length) throw Object.assign(new Error("Business not found."), { statusCode: 404, field: "businessId" })
+      const market = body.market ?? business.rows[0].market_id ?? DEFAULT_DISCOVER_MARKET.id
+      await requireDiscoverMarket(client, market)
       await client.query(
-        `INSERT INTO deals(id,business_id,title,description,channel,category,restrictions,promo_code_encrypted,estimated_savings_cents,featured,sponsored,giveaway,image_url,published,starts_at,ends_at,redemption_method,redemption_payload_encrypted,display_ttl_seconds,usage_limit_count,usage_limit_period,usage_limit_scope,tracking_mode,cta_type,event_name,event_date_time,event_location,market_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
+        `INSERT INTO deals(id,business_id,title,description,channel,category,restrictions,promo_code_encrypted,estimated_savings_cents,featured,sponsored,giveaway,image_url,published,starts_at,ends_at,redemption_method,redemption_payload_encrypted,display_ttl_seconds,usage_limit_count,usage_limit_period,usage_limit_scope,tracking_mode,cta_type,event_name,event_date_time,event_location,market_id,coming_soon) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$28,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$29)`,
         [
           body.id,
           body.businessId,
@@ -2433,7 +2488,9 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           body.eventName || body.title,
           body.eventDateTime || null,
           body.eventLocation || null,
-          body.market,
+          market,
+          body.published,
+          body.comingSoon,
         ],
       )
       if (body.channel === "in_person" && body.ctaType === 'use_deal') {
@@ -2447,7 +2504,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
               [body.businessId],
             )
         if (
-          !locations.rows.length ||
+          (body.published && !body.comingSoon && !locations.rows.length) ||
           (body.locationIds.length &&
             locations.rows.length !== new Set(body.locationIds).size)
         )
@@ -2509,6 +2566,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       z
         .object({
           market: discoverMarketSchema.optional(),
+          comingSoon: z.boolean().optional(),
           ctaType: z.enum(['use_deal', 'join_waitlist', 'rsvp', 'get_launch_invite']).optional(),
           eventName: z.string().trim().max(160).nullable().optional(),
           eventDateTime: z.string().trim().max(200).nullable().optional(),
@@ -2563,6 +2621,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     )
     const mappings: Record<string, string> = {
       market: "market_id",
+      comingSoon: "coming_soon",
       ctaType: "cta_type", eventName: "event_name", eventDateTime: "event_date_time", eventLocation: "event_location", category: "category", channel: "channel",
       giveaway: "giveaway", promoCode: "promo_code_encrypted",
       published: "published",
@@ -2583,6 +2642,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       usageLimitScope: "usage_limit_scope",
       trackingMode: "tracking_mode",
     }
+    if (body.market) await requireDiscoverMarket(db, body.market)
     const client = await db.connect()
     let shouldSendAlerts = false
     try {
@@ -2590,8 +2650,8 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       const existing = await client.query('SELECT * FROM deals WHERE id=$1 FOR UPDATE', [id])
       const prior = existing.rows[0]
       if (!prior) throw Object.assign(new Error('Offer not found.'), { statusCode: 404 })
-      shouldSendAlerts = (body.published ?? prior.published) &&
-        (!prior.published || (body.market !== undefined && body.market !== prior.market_id))
+      shouldSendAlerts = (body.published ?? prior.published) && !(body.comingSoon ?? prior.coming_soon) &&
+        (!prior.published || prior.coming_soon || (body.market !== undefined && body.market !== prior.market_id))
       const cta = body.ctaType ?? prior.cta_type
       const channel = body.channel ?? prior.channel
       const period = body.usageLimitPeriod ?? prior.usage_limit_period
@@ -2606,13 +2666,16 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       }
       let locations = body.locationIds
       const changesRedemption = ['ctaType', 'channel', 'locationIds', 'redemptionMethod', 'redemptionValue'].some(key => key in body)
-      if (changesRedemption && cta === 'use_deal' && channel === 'in_person') {
+      const available = (body.published ?? prior.published) && !(body.comingSoon ?? prior.coming_soon)
+      const needsLocation = cta === 'use_deal' && channel === 'in_person'
+      const goingLive = available && (!prior.published || prior.coming_soon)
+      if (needsLocation && (changesRedemption || goingLive)) {
         if (locations === undefined) {
           const result = await client.query('SELECT business_location_id FROM deal_locations WHERE deal_id=$1', [id])
           locations = result.rows.map(row => row.business_location_id)
         }
         const valid = await client.query('SELECT id FROM business_locations WHERE business_id=$1 AND active AND latitude IS NOT NULL AND longitude IS NOT NULL AND id=ANY($2::text[])', [prior.business_id, locations])
-        if (!locations?.length || valid.rows.length !== new Set(locations).size)
+        if ((available && !locations?.length) || valid.rows.length !== new Set(locations).size)
           throw Object.assign(new Error('Select participating locations with coordinates for an in-person Use Deal offer.'), { statusCode: 400, field: 'locationIds' })
       } else if (changesRedemption) { locations = [] }
       const fields = Object.entries(body).filter(([field, value]) => field !== 'locationIds' && value !== undefined)
@@ -2889,6 +2952,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       }),
       request.query,
     )
+    if (query.market) await requireDiscoverMarket(db, query.market)
     const showDetails = canReadOfferDetails(request.currentUser)
     const details = showDetails ? `,
       d.description,d.restrictions,d.estimated_savings_cents,d.featured,d.starts_at,d.ends_at,d.usage_limit_count,d.usage_limit_period,d.redemption_method AS "redemptionMethod",d.cta_type,d.event_name,
@@ -2896,15 +2960,15 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$6) saved,
       EXISTS(SELECT 1 FROM deal_activations a WHERE a.deal_id=d.id AND a.user_id=$6 AND a.outcome='successful') used` : ""
     const result = await db.query(
-      `SELECT d.id,d.title,d.channel,d.category,d.market_id,d.sponsored,d.giveaway,${confirmedRsvpCount},
+      `SELECT d.id,d.title,d.channel,d.category,d.market_id,d.sponsored,d.giveaway,d.coming_soon,${confirmedRsvpCount},
       b.id business_id,b.name business_name,b.display_order business_display_order,COALESCE(d.image_url,b.image_url) image_url${details}
       FROM deals d JOIN businesses b ON b.id=d.business_id
-      WHERE d.published AND b.published AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())
+      WHERE d.published AND b.published AND (d.coming_soon OR d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())
       AND ($1::text IS NULL OR d.category=$1) AND ($2::text IS NULL OR d.channel=$2)
       AND ($3::text IS NULL OR d.title ILIKE '%'||$3||'%' OR b.name ILIKE '%'||$3||'%')
       AND ($4::text IS NULL OR d.market_id=$4)
       AND (NOT $5::boolean${showDetails ? " OR EXISTS(SELECT 1 FROM saved_deals s WHERE s.deal_id=d.id AND s.user_id=$6)" : ""})
-      ${query.featured ? "AND d.featured" : ""}
+      ${query.featured ? "AND d.featured AND NOT d.coming_soon" : ""}
       ORDER BY ${query.saved ? "" : "b.display_order NULLS LAST,"} d.featured DESC,d.sponsored DESC,b.name,d.id`,
       [
         query.category ?? null,
@@ -2936,13 +3000,13 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
 
     const result = await db.query(
       `SELECT d.id,d.title,d.description,d.channel,d.category,d.restrictions,d.estimated_savings_cents,d.featured,d.sponsored,d.giveaway,d.starts_at,d.ends_at,d.usage_limit_count,d.usage_limit_period,d.redemption_method AS "redemptionMethod",
-      d.cta_type,d.event_name,d.event_date_time,d.event_location,${confirmedRsvpCount},
+      d.cta_type,d.coming_soon,d.event_name,d.event_date_time,d.event_location,${confirmedRsvpCount},
       EXISTS(SELECT 1 FROM offer_interest_submissions s WHERE s.deal_id=d.id AND s.user_id=$2 AND s.cta_type=d.cta_type) interest_submitted,
       (SELECT s.id FROM offer_interest_submissions s WHERE s.deal_id=d.id AND s.user_id=$2 AND s.cta_type='rsvp') rsvp_id,
       b.id business_id,b.name business_name,b.description business_description,COALESCE(d.image_url,b.image_url) image_url,b.website_url,b.distance,b.hours,b.is_open,b.opening_hours,b.hours_timezone,b.address,b.latitude,b.longitude,
       COALESCE((SELECT json_agg(json_build_object('id',bl.id,'name',bl.location_name,'address',COALESCE(bl.address,b.address),'latitude',bl.latitude,'longitude',bl.longitude,'radiusMeters',bl.geofence_radius_m,'timezone',bl.timezone) ORDER BY bl.location_name,bl.id)
         FROM deal_locations dl JOIN business_locations bl ON bl.id=dl.business_location_id WHERE dl.deal_id=d.id AND bl.active),'[]'::json) locations
-      FROM deals d JOIN businesses b ON b.id=d.business_id WHERE d.id=$1 AND d.published AND b.published AND (d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())`,
+      FROM deals d JOIN businesses b ON b.id=d.business_id WHERE d.id=$1 AND d.published AND b.published AND (d.coming_soon OR d.starts_at IS NULL OR d.starts_at<=now()) AND (d.ends_at IS NULL OR d.ends_at>now())`,
       [id, user.id],
     )
     if (!result.rows[0])
@@ -3552,9 +3616,10 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     const { market } = parse(z.object({ market: discoverMarketSchema.optional() }), request.query)
     reply.header('Cache-Control', 'no-store')
     if (market) {
+      const selected = await requireDiscoverMarket(db, market)
       const result = await db.query<{ active: boolean }>('SELECT active FROM market_deal_alerts WHERE user_id=$1 AND market_id=$2', [user.id, market])
       const row = result.rows[0]
-      return { alert: row ? { city: findDiscoverMarket(market)!.label, active: row.active } : null }
+      return { alert: row ? { city: selected.label, active: row.active } : null }
     }
     const result = await db.query('SELECT city,email,active FROM city_deal_alerts WHERE user_id=$1', [user.id])
     return { alert: result.rows[0] ?? null }
@@ -3563,7 +3628,8 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
   app.put('/api/me/city-alert', async (request) => {
     const user = requireVerified(request)
     const body = parse(feedbackLocationSchema.and(z.object({ active: z.boolean() })), request.body)
-    if (body.market) {
+    if (body.market !== undefined) {
+      await requireDiscoverMarket(db, body.market)
       await db.query(`INSERT INTO market_deal_alerts(user_id,market_id,active,unsubscribe_token) VALUES($1,$2,$3,$4)
         ON CONFLICT(user_id,market_id) DO UPDATE SET active=EXCLUDED.active,updated_at=now()`,
         [user.id, body.market, body.active, randomUUID()])
@@ -3591,7 +3657,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       locationHint: z.string().trim().max(300).optional(),
       reason: z.string().trim().max(1000).optional(),
     })), request.body)
-    const city = body.market ? findDiscoverMarket(body.market)!.label : body.city
+    const city = body.market !== undefined ? (await requireDiscoverMarket(db, body.market)).label : body.city
     const id = randomUUID()
     await db.query('INSERT INTO business_suggestions(id,user_id,business_name,city,location_hint,reason) VALUES($1,$2,$3,$4,$5,$6)', [id,user.id,body.businessName,city,body.locationHint || null,body.reason || null])
     return reply.code(201).send({ ok: true, id })

@@ -22,13 +22,7 @@ export const LEGACY_DISCOVER_MARKET = {
   name: "Washington, DC / Maryland",
 } as const
 
-export type DiscoverMarket = (typeof DISCOVER_MARKETS)[number] | typeof LEGACY_DISCOVER_MARKET
-export type DiscoverMarketId = DiscoverMarket["id"]
+export type DiscoverMarket = { id: string; label: string; name: string }
+export type DiscoverMarketId = (typeof DISCOVER_MARKETS)[number]["id"] | typeof LEGACY_DISCOVER_MARKET.id
 
 export const DEFAULT_DISCOVER_MARKET = DISCOVER_MARKETS[0]
-
-export function findDiscoverMarket(value: unknown): DiscoverMarket | undefined {
-  return value === LEGACY_DISCOVER_MARKET.id
-    ? LEGACY_DISCOVER_MARKET
-    : DISCOVER_MARKETS.find(market => market.id === value)
-}

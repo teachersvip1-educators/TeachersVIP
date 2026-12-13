@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { buildApp } from "./app"
 import { getConfig } from "./config"
 import type { DbPool } from "./db/pool"
+import { seed } from "./db/seed"
 import { tokenHash } from "./security"
 
 const { sendEmail } = vi.hoisted(() => ({
@@ -29,7 +30,7 @@ const adminId = randomUUID()
 const educatorId = randomUUID()
 const adminToken = randomUUID()
 const educatorToken = randomUUID()
-const request = (method: "GET" | "POST" | "PUT" | "PATCH", url: string, payload?: object, token = educatorToken) =>
+const request = (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, payload?: object, token = educatorToken) =>
   app.inject({ method, url, payload, headers: { cookie: `teachersvip_session=${token}` } })
 
 beforeAll(async () => {
@@ -57,6 +58,7 @@ beforeAll(async () => {
     await query("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
       [randomUUID(), id, tokenHash(token)])
   }
+  await query("INSERT INTO member_cards(id,user_id,member_id) VALUES($1,$2,$3)", [randomUUID(), educatorId, "TVIP-MARKET-TEST"])
   await app.ready()
 }, 60_000)
 
@@ -75,7 +77,7 @@ describe("Discover market catalog and interest", () => {
     const { deals, publicOffers } = guest.json()
     expect(deals.find((deal: { id: string }) => deal.id === "houston-test-event")).toEqual({
       id: "houston-test-event", title: "Houston event", channel: "in_person", category: "Dining",
-      market_id: "houston", sponsored: false, giveaway: false, confirmed_rsvp_count: 0,
+      market_id: "houston", sponsored: false, giveaway: false, coming_soon: false, confirmed_rsvp_count: 0,
       business_id: "market-test", business_name: "Market Test Café", business_display_order: null, image_url: "/teachersvip-logo.png",
     })
     expect(publicOffers).toContainEqual({
@@ -237,6 +239,88 @@ describe("Discover market catalog and interest", () => {
     expect(rejected.statusCode).toBe(400)
   })
 
+  it("adds a city and assigns new offers to the business city by default", async () => {
+    const city = { name: "Portland", region: "OR" }
+    const cities = "/api/admin/discover-markets"
+    const market = "portland-or"
+    expect((await request("POST", cities, city)).statusCode).toBe(403)
+    expect((await request("POST", cities, city, adminToken)).statusCode).toBe(201)
+    expect((await request("POST", cities, city, adminToken)).statusCode).toBe(409)
+    expect((await app.inject("/api/discover-markets")).json().markets).toContainEqual({
+      id: market, name: "Portland", label: "Portland, OR",
+    })
+    expect((await request("PUT", "/api/me/city-alert", { market, active: true })).statusCode).toBe(200)
+    expect((await request("GET", `/api/me/city-alert?market=${market}`)).json().alert.city).toBe("Portland, OR")
+    const business = await request("POST", "/api/admin/businesses", {
+      name: "Portland Test Partner", market, category: "Dining", description: "A new Oregon partner.",
+      imageUrl: "/teachersvip-logo.png",
+    }, adminToken)
+    expect(business.statusCode, business.body).toBe(200)
+    const deal = await request("POST", "/api/admin/deals", {
+      id: "portland-preview", businessId: business.json().businessId, title: "First access",
+      ctaType: "get_launch_invite", description: "A preview for local educators.", channel: "in_person",
+      category: "Dining", restrictions: "Educators only", estimatedSavingsCents: 0, comingSoon: true,
+      startsAt: "2099-01-01T00:00:00.000Z", featured: true,
+    }, adminToken)
+    expect(deal.statusCode, deal.body).toBe(200)
+    const preview = { id: "portland-preview", market_id: market, coming_soon: true }
+    expect((await app.inject(`/api/deals?market=${market}`)).json().deals).toEqual([expect.objectContaining(preview)])
+    expect((await app.inject("/api/deals")).json().deals).toContainEqual(expect.objectContaining(preview))
+    expect((await app.inject("/api/deals?market=houston")).json().deals).not.toContainEqual(expect.objectContaining(preview))
+    expect((await app.inject("/api/deals?featured=true")).json().deals).not.toContainEqual(expect.objectContaining(preview))
+    expect((await request("POST", "/api/deals/portland-preview/interest")).statusCode).toBe(201)
+
+    const coordinatesPending = await request("POST", "/api/admin/deals", {
+      id: "portland-perks", businessId: business.json().businessId, title: "Educator perks",
+      description: "Local educator savings.", channel: "in_person", category: "Dining",
+      restrictions: "Educators only", estimatedSavingsCents: 100, comingSoon: true,
+    }, adminToken)
+    expect(coordinatesPending.statusCode, coordinatesPending.body).toBe(200)
+    expect((await request("POST", "/api/deals/portland-perks/activate", { idempotencyKey: randomUUID() })).statusCode).toBe(404)
+    expect((await request("PATCH", "/api/admin/deals/portland-perks", { comingSoon: false }, adminToken)).statusCode).toBe(400)
+  })
+
+  it("places Batters & Brunch Location 1 in Coming Soon and edits each offer independently", async () => {
+    const newer = "batters-brunch-location-1"
+    const rsvp = "batters-brunch-grand-opening"
+    const getOffer = async (id: string) => (await request("GET", `/api/admin/deals/${id}`, undefined, adminToken)).json().deal
+    expect(await getOffer(newer)).toMatchObject({ published: true, coming_soon: true })
+    expect(await getOffer(rsvp)).toMatchObject({ published: true, coming_soon: false })
+    expect((await getOffer(newer)).business_id).toBe((await getOffer(rsvp)).business_id)
+    expect((await request("PATCH", `/api/admin/deals/${newer}`, { published: false }, adminToken)).statusCode).toBe(200)
+    expect((await request("GET", `/api/deals/${rsvp}`)).statusCode).toBe(200)
+    expect((await request("GET", `/api/deals/${newer}`)).statusCode).toBe(404)
+    expect((await request("PATCH", `/api/admin/deals/${newer}`, { published: true }, adminToken)).statusCode).toBe(200)
+  })
+
+  it("requires superadmin and explicit confirmation for ID-scoped permanent deletion", async () => {
+    const businessId = "delete-test-partner"
+    await request("POST", "/api/admin/businesses", {
+      id: businessId, name: "Delete Test Partner", category: "Services",
+      description: "A temporary test business.", imageUrl: "/teachersvip-logo.png",
+    }, adminToken)
+    const sibling = "keep-this-offer"
+    const old = "remove-this-offer"
+    for (const id of [old, sibling]) {
+      const created = await request("POST", "/api/admin/deals", {
+        id, businessId, title: "Duplicate title", ctaType: "get_launch_invite", channel: "in_person",
+        category: "Services", description: "Local offer for educators.", restrictions: "Educators only", estimatedSavingsCents: 0,
+      }, adminToken)
+      expect(created.statusCode, created.body).toBe(200)
+    }
+    expect((await request("POST", `/api/deals/${old}/interest`)).statusCode).toBe(201)
+    const path = `/api/admin/deals/${old}`
+    const confirm = { confirmation: "DELETE" }
+    expect((await request("DELETE", path, confirm)).statusCode).toBe(403)
+    expect((await request("DELETE", path, { confirmation: "cancel" }, adminToken)).statusCode).toBe(400)
+    expect((await request("DELETE", path, confirm, adminToken)).statusCode).toBe(200)
+    expect((await request("GET", `/api/deals/${old}`)).statusCode).toBe(404)
+    expect((await request("GET", `/api/deals/${sibling}`)).statusCode).toBe(200)
+    expect((await request("DELETE", `/api/admin/businesses/${businessId}`, confirm, adminToken)).statusCode).toBe(200)
+    expect((await request("GET", `/api/deals/${sibling}`)).statusCode).toBe(404)
+    expect((await query("SELECT id FROM businesses WHERE id=$1", [businessId])).rows).toEqual([])
+  })
+
   it("saves the business order for Discover and featured offers, with new partners appended", async () => {
     const mo = "mo-brunch-brews"
     const pincho = "pincho-conroe"
@@ -286,5 +370,16 @@ describe("Discover market catalog and interest", () => {
     }, adminToken)
     expect(savedAgain.statusCode, savedAgain.body).toBe(200)
     expect((await catalogOrder("/api/deals?featured=true")).slice(0, 2)).toEqual([mo, pincho])
+  })
+
+  it("keeps deleted starter listings out of the catalog when deploy seeding runs again", async () => {
+    const seedPool = { ...pool, end: async () => {} } as DbPool
+    const confirm = { confirmation: "DELETE" }
+    await seed(config, seedPool)
+    expect((await request("DELETE", "/api/admin/businesses/island-spice", confirm, adminToken)).statusCode).toBe(200)
+    expect((await request("DELETE", "/api/admin/deals/cafe-101-2", confirm, adminToken)).statusCode).toBe(200)
+    await seed(config, seedPool)
+    expect((await query("SELECT id FROM businesses WHERE id='island-spice'")).rows).toEqual([])
+    expect((await query("SELECT id FROM deals WHERE id='cafe-101-2'")).rows).toEqual([])
   })
 })

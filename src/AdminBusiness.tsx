@@ -3,20 +3,23 @@ import { useEffect, useState, type FormEvent } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { api } from "./lib/api"
 import { focusApiError, validateAdminForm } from "./lib/admin-form"
-import { CategorySelect, WeeklyHoursEditor } from "./AdminWorkspace"
+import { CategorySelect, OfferMarketSelect, WeeklyHoursEditor } from "./AdminWorkspace"
+import { DeleteCatalogEntry, offerSection } from "./AdminCatalogControls"
+import { useDiscoverCities } from "./DiscoverCities"
 import { WEEK_DAYS, type WeeklyHours } from "../shared/business-hours"
 
 type Business = {
   id: string; name: string; category: string; description: string;
   image_url: string; website_url: string | null; address: string | null;
   distance: string | null; hours: string | null; opening_hours: WeeklyHours | null;
-  hours_timezone: string; published: boolean; is_open: boolean | null;
+  hours_timezone: string; published: boolean; is_open: boolean | null; market_id: string | null;
   locations: { id: string; name: string; address: string | null }[];
 }
-type Offer = { id: string; business_id: string; title: string; published: boolean }
+type Offer = { id: string; business_id: string; title: string; published: boolean; coming_soon: boolean }
 
 export function AdminBusiness({ id, editing }: { id: string; editing: boolean }) {
   const [params] = useSearchParams()
+  const markets = useDiscoverCities()
   const [business, setBusiness] = useState<Business | null>(null)
   const [offers, setOffers] = useState<Offer[]>([])
   const [loading, setLoading] = useState(true)
@@ -53,6 +56,7 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
         method: "PATCH",
         body: JSON.stringify({
           name: text("name"), category: text("category"), description: text("description"),
+          market: text("market") || null,
           imageUrl: text("imageUrl"), websiteUrl: text("websiteUrl") || null,
           address: text("address") || null, distance: text("distance") || null,
           hours: text("hours") || null, timezone: text("timezone"),
@@ -74,6 +78,8 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
       <form className="admin-form" onSubmit={save} onChange={() => setBusinessSaved(false)} noValidate>
         <label className="field"><span>Business name</span><input name="name" required minLength={2} maxLength={140} defaultValue={business.name} /></label>
         <CategorySelect existing={[business.category]} defaultValue={business.category} />
+        <OfferMarketSelect defaultValue={business.market_id ?? ""} fallbackLabel="No default city" />
+        <p className="field-note">New offers start in this city. To move an existing listing, edit that offer’s Discover city.</p>
         <label className="field"><span>Business description</span><textarea name="description" required minLength={5} maxLength={1000} defaultValue={business.description} /></label>
         <label className="field"><span>Image URL</span><input name="imageUrl" required maxLength={500} defaultValue={business.image_url} /></label>
         <label className="field"><span>Website URL</span><input name="websiteUrl" type="url" defaultValue={business.website_url || ""} /></label>
@@ -95,6 +101,8 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
       <Link className="action action-soft" to={`/admin/deals/new?businessId=${encodeURIComponent(id)}`}>Create Another Deal</Link>
     </> : <>
       <h2>{business.name}</h2>
+      <p>Business ID: {business.id}</p>
+      {business.market_id && <p>Default city: {markets.find(market => market.id === business.market_id)?.label ?? business.market_id}</p>}
       {params.get("created") === "1" && <p className="notice notice-success" role="status">{business.name} was saved. You can create its first deal whenever you’re ready.</p>}
       {params.get("saved") === "1" && <p role="status">Business changes saved.</p>}
       <span className={`admin-status ${business.published ? "live" : ""}`}>{business.published ? "Published" : "Hidden"}</span>
@@ -115,9 +123,10 @@ export function AdminBusiness({ id, editing }: { id: string; editing: boolean })
       {business.locations.length ? business.locations.map(location => <p key={location.id}><strong>{location.name}</strong><br />{location.address || "Address not specified"}</p>) : <p>No participating locations yet.</p>}
       <h3>Deals</h3>
       {offers.length ? offers.map(offer => <div className="admin-row-actions" key={offer.id}>
-        <p>{offer.title} · {offer.published ? "Published" : "Hidden"}</p>
+        <p>{offer.title} · {offerSection(offer.published, offer.coming_soon)}</p>
         <Link className="action action-soft" to={`/admin/deals/${encodeURIComponent(offer.id)}/edit`}>Edit Offer</Link>
       </div>) : <p>No deals yet.</p>}
     </>}
+    {business && <DeleteCatalogEntry kind="business" id={id} name={business.name} disabled={saving} />}
   </section>
 }
