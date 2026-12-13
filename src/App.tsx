@@ -414,7 +414,8 @@ function PublicHome() {
   function moveFlyer(index: number) {
     const track = flyers.current
     const flyer = track?.children[index] as HTMLElement | undefined
-    if (track && flyer) track.scrollTo({ left: flyer.offsetLeft })
+    const first = track?.children[0] as HTMLElement | undefined
+    if (track && flyer && first) track.scrollTo({ left: flyer.offsetLeft - first.offsetLeft, behavior: "smooth" })
   }
   useEffect(() => {
     let active = true
@@ -460,8 +461,12 @@ function PublicHome() {
             ref={flyers}
             onScroll={event => {
               const track = event.currentTarget
+              const first = track.children[0] as HTMLElement | undefined
               const second = track.children[1] as HTMLElement | undefined
-              if (second?.offsetLeft) setActiveFlyer(Math.min(offers.length - 1, Math.round(track.scrollLeft / second.offsetLeft)))
+              if (first && second) {
+                const step = second.offsetLeft - first.offsetLeft
+                if (step > 0) setActiveFlyer(Math.min(offers.length - 1, Math.round(track.scrollLeft / step)))
+              }
             }}
             role="region"
             tabIndex={0}

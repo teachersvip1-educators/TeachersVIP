@@ -575,7 +575,8 @@ h1, h2 { font-family: Oswald, sans-serif; }
 @media (max-width: 520px) {
   .public-hero-actions { align-items: stretch; flex-direction: column; }.public-primary,.public-secondary { width: 100%; }
   .public-collage { position: relative; display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x mandatory; }
-  .public-collage > figure { flex: 0 0 100%; scroll-snap-align: start; }
+  .public-collage > figure { flex: 0 0 86%; scroll-snap-align: start; }
+  .public-collage::after { content: ''; flex: 0 0 14%; }
   .public-collage > .notice { flex: 0 0 100%; }
   .public-collage-controls { display: flex; justify-content: flex-end; gap: 8px; }
   .public-collage-controls button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #ffffff35; border-radius: 50%; color: #f5d061; }
