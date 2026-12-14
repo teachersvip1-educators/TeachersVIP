@@ -486,7 +486,7 @@ function PublicHome() {
                   <>
                     <div className="public-collage-count"><RsvpCountBadge count={offer.confirmed_rsvp_count} /></div>
                     <Link to={`/deals/${offer.id}`}>
-                      <img src={offer.image_url} alt={`${offer.title} at ${offer.business_name}`} loading={index > 2 ? "lazy" : undefined} />
+                      <img src={offer.id === "batters-brunch-grand-opening" ? "/featured-batters-brunch.png" : offer.image_url} alt={`${offer.title} at ${offer.business_name}`} loading={index > 2 ? "lazy" : undefined} />
                     </Link>
                   </>
                 )}
@@ -495,6 +495,7 @@ function PublicHome() {
             {!offers.length && <div className="notice"><strong>Local perks are on the way.</strong><p>Join TeachersVIP to discover offers from participating US businesses as they launch.</p></div>}
           </div>
           {offers.length > 1 && <div className="public-collage-controls">
+            {offers[activeFlyer] && "confirmed_rsvp_count" in offers[activeFlyer] && <RsvpCountBadge count={offers[activeFlyer].confirmed_rsvp_count} />}
             <button type="button" aria-controls="featured-flyers" aria-label="Previous featured offer" disabled={activeFlyer === 0} onClick={() => moveFlyer(activeFlyer - 1)}><CaretLeft size={20} /></button>
             <button type="button" aria-controls="featured-flyers" aria-label="Next featured offer" disabled={activeFlyer >= offers.length - 1} onClick={() => moveFlyer(activeFlyer + 1)}><CaretRight size={20} /></button>
           </div>}
