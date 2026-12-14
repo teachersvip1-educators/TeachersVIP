@@ -486,7 +486,7 @@ function PublicHome() {
                   <>
                     <div className="public-collage-count"><RsvpCountBadge count={offer.confirmed_rsvp_count} /></div>
                     <Link to={`/deals/${offer.id}`}>
-                      <img src={offer.id === "batters-brunch-grand-opening" ? "/featured-batters-brunch.png" : offer.image_url} alt={`${offer.title} at ${offer.business_name}`} loading={index > 2 ? "lazy" : undefined} />
+                      <img src={offer.id === "batters-brunch-grand-opening" ? "/featured-batters-brunch.png?v=2" : offer.image_url} alt={`${offer.title} at ${offer.business_name}`} loading={index > 2 ? "lazy" : undefined} />
                     </Link>
                   </>
                 )}
