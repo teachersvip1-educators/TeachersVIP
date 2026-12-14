@@ -17,11 +17,12 @@ export function PublicOfferArtwork({
   alt?: string
   showBanner?: boolean
 }) {
+  const artworkVersion = offer.id === "norwegian-cruise-line" ? "?v=2" : ""
   return (
     <div className={detail ? "deal-detail-media" : "deal-image public-offer-image"}>
       {showBanner && <span className="public-offer-banner">{offer.featured ? "Featured Public Offer" : "Public Offer"}</span>}
       <img
-        src={`/public-offers/${offer.id}.jpg`}
+        src={`/public-offers/${offer.id}.jpg${artworkVersion}`}
         alt={alt}
         width={1280}
         height={720}
