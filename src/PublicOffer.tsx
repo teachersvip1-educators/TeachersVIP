@@ -10,14 +10,16 @@ export function PublicOfferArtwork({
   offer,
   detail = false,
   alt = "",
+  showBanner = true,
 }: {
   offer: PublicOfferPreview
   detail?: boolean
   alt?: string
+  showBanner?: boolean
 }) {
   return (
     <div className={detail ? "deal-detail-media" : "deal-image public-offer-image"}>
-      <span className="public-offer-banner">{offer.featured ? "Featured Public Offer" : "Public Offer"}</span>
+      {showBanner && <span className="public-offer-banner">{offer.featured ? "Featured Public Offer" : "Public Offer"}</span>}
       <img
         src={`/public-offers/${offer.id}.jpg`}
         alt={alt}

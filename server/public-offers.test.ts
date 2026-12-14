@@ -7,12 +7,12 @@ const nationwideOfferIds = ["holland-america-line", "norwegian-cruise-line"]
 describe("public offers by market", () => {
   it("shows exactly the offers redeemable in Houston", () => {
     expect(publicOffersForMarket("houston").map((offer) => offer.id)).toEqual([
-      "childrens-museum-houston",
-      "dave-and-busters-houston",
-      "half-price-books",
       "texas-de-brazil",
+      "dave-and-busters-houston",
       "the-woodlands-resort",
       ...nationwideOfferIds,
+      "childrens-museum-houston",
+      "half-price-books",
     ])
   })
 
@@ -35,9 +35,9 @@ describe("public offers by market", () => {
   it("includes offers in applicable regional markets", () => {
     expect(publicOffersForMarket("maryland").map((offer) => offer.id)).toEqual(["kid-museum", ...nationwideOfferIds])
     expect(publicOffersForMarket("dallas-fort-worth").map((offer) => offer.id)).toEqual([
-      "half-price-books",
       "texas-de-brazil",
       ...nationwideOfferIds,
+      "half-price-books",
     ])
   })
 

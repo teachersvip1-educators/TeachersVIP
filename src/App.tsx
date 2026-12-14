@@ -476,7 +476,11 @@ function PublicHome() {
               <figure key={offer.id} className={index === 0 ? "public-collage-main" : undefined}>
                 {"businessName" in offer ? (
                   <Link to={publicOfferPath(offer)}>
-                    <PublicOfferArtwork offer={offer} alt={`${offer.title} at ${offer.businessName}`} />
+                    <PublicOfferArtwork
+                      offer={offer}
+                      alt={`${offer.title} at ${offer.businessName}`}
+                      showBanner={offer.id !== "norwegian-cruise-line"}
+                    />
                   </Link>
                 ) : (
                   <>
@@ -2658,7 +2662,12 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
   const upcomingCount = upcomingDeals.length + upcomingPartners.length
   const comingSoon = loaded && !deals.length && !publicOffers.length && market !== null && market.id !== DEFAULT_DISCOVER_MARKET.id
   const marketLabel = market ? ` in ${market.name}` : ""
-  const availableCount = activeDeals.length + shownPublicOffers.length
+  const litJavaDeal = activeDeals.find(deal => deal.id === "lit-java-pearland-15-off")
+  const availableOffers = [
+    ...activeDeals.filter(deal => deal !== litJavaDeal),
+    ...(litJavaDeal ? [litJavaDeal] : []),
+    ...shownPublicOffers,
+  ]
   const hasDeals = deals.length > 0 || publicOffers.length > 0
 
   const toggle = async (deal: DiscoverDeal) => {
@@ -2707,14 +2716,16 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
         <DealSkeletons />
       ) : (
         <>
-          {availableCount > 0 && (
+          {availableOffers.length > 0 && (
             <section className="deal-section" aria-labelledby="available-deals">
               <div className="section-heading">
                 <h2 id="available-deals">Available Deals{marketLabel}</h2>
-                <span>{availableCount}</span>
+                <span>{availableOffers.length}</span>
               </div>
               <section className="deal-grid">
-                {activeDeals.map((d) => (
+                {availableOffers.map(d => "businessName" in d ? (
+                  <PublicOfferCard key={d.id} offer={d} preview={!user} />
+                ) : (
                   <DealCard
                     key={d.id}
                     deal={d}
@@ -2722,9 +2733,6 @@ function MarketDeals({ market, user }: { market: DiscoverMarket | null; user: Se
                     readOnly={user?.is_demo}
                     onReview={user ? () => navigate(`/deals/${d.id}#business-reviews`) : undefined}
                   />
-                ))}
-                {shownPublicOffers.map(offer => (
-                  <PublicOfferCard key={offer.id} offer={offer} preview={!user} />
                 ))}
               </section>
             </section>

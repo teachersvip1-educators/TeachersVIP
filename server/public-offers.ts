@@ -11,34 +11,6 @@ const TEACHER_APPRECIATION_PACKAGE = "https://mdtproject.org/businesses-that-sup
 
 export const PUBLIC_OFFERS: readonly PublicOffer[] = [
   {
-    id: "childrens-museum-houston",
-    marketIds: ["houston"],
-    businessName: "Children’s Museum Houston",
-    title: "$15 off any membership",
-    category: "Sports & Events",
-    location: "Houston, TX",
-    details: "Show your employee ID in person at the museum’s Welcome Center.",
-    providerUrl: "https://www.cmhouston.org/educators",
-  },
-  {
-    ...TEACHER_TUESDAYS,
-    id: "dave-and-busters-houston",
-    marketIds: ["houston"],
-    businessName: "Dave & Buster’s Houston",
-    location: "Houston, TX",
-    providerUrl: "https://www.prekindle.com/events/daveandbusters-houston",
-  },
-  {
-    id: "half-price-books",
-    marketIds: ["houston", "dallas-fort-worth"],
-    businessName: "Half Price Books",
-    title: "10% off with an Educator Discount Card",
-    category: "Shopping",
-    location: "Texas stores",
-    details: "Apply in store with a current school or library ID or pay stub. The card applies to in-store purchases.",
-    providerUrl: "https://www.hpb.com/our-culture.html",
-  },
-  {
     id: "texas-de-brazil",
     marketIds: ["houston", "dallas-fort-worth", "miami", "orlando", "tampa"],
     businessName: "Texas de Brazil",
@@ -47,6 +19,14 @@ export const PUBLIC_OFFERS: readonly PublicOffer[] = [
     location: "Participating U.S. locations",
     details: "Show a valid teacher ID for the discount on dine-in lunch or dinner. Holiday and other restrictions apply.",
     providerUrl: "https://texasdebrazil.com/specials/heroes-discount/",
+  },
+  {
+    ...TEACHER_TUESDAYS,
+    id: "dave-and-busters-houston",
+    marketIds: ["houston"],
+    businessName: "Dave & Buster’s Houston",
+    location: "Houston, TX",
+    providerUrl: "https://www.prekindle.com/events/daveandbusters-houston",
   },
   {
     ...TEACHER_TUESDAYS,
@@ -198,6 +178,26 @@ export const PUBLIC_OFFERS: readonly PublicOffer[] = [
     details: "Verify your educator status through ID.me in My NCL to see eligible rates at checkout. The limited-time discount of up to 15% is the total educator discount on eligible staterooms and select sailings, subject to availability. The standard educator rate offers up to 5% off eligible cruise fares. Free at Sea can be combined on qualifying bookings.",
     providerUrl: "https://www.ncl.com/teachers",
     providerLabel: "Verify through My NCL",
+  },
+  {
+    id: "childrens-museum-houston",
+    marketIds: ["houston"],
+    businessName: "Children’s Museum Houston",
+    title: "$15 off any membership",
+    category: "Sports & Events",
+    location: "Houston, TX",
+    details: "Show your employee ID in person at the museum’s Welcome Center.",
+    providerUrl: "https://www.cmhouston.org/educators",
+  },
+  {
+    id: "half-price-books",
+    marketIds: ["houston", "dallas-fort-worth"],
+    businessName: "Half Price Books",
+    title: "10% off with an Educator Discount Card",
+    category: "Shopping",
+    location: "Texas stores",
+    details: "Apply in store with a current school or library ID or pay stub. The card applies to in-store purchases.",
+    providerUrl: "https://www.hpb.com/our-culture.html",
   },
 ]
 
