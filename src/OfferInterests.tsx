@@ -233,6 +233,7 @@ export function AdminOfferInterests({ invitesOnly = false, rsvpsOnly = false }: 
   }
   const [businessId, setBusinessId] = useState('')
   const [responseType, setResponseType] = useState(rsvpsOnly ? 'rsvp' : '')
+  const [exportColumns, setExportColumns] = useState<'contacts' | 'all'>('contacts')
   const ctaFilter: Record<string, string> = invitesOnly ? { ctaType: 'get_launch_invite' } : rsvpsOnly ? { scope: 'events', ...(responseType ? { ctaType: responseType } : {}) } : {}
   const [page, setPage] = useState(1)
   const [busy, setBusy] = useState(false)
@@ -259,11 +260,12 @@ export function AdminOfferInterests({ invitesOnly = false, rsvpsOnly = false }: 
     try {
       const filters = new URLSearchParams(queryKey)
       filters.delete('page'); filters.set('export', 'csv')
+      if (rsvpsOnly) filters.set('columns', exportColumns)
       const response = await fetch(`${import.meta.env.VITE_API_URL || '/api'}/admin/offer-interests?${filters}`, { credentials: 'include', cache: 'no-store' })
       if (!response.ok) throw new Error((await response.json()).error || 'Export failed.')
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
-      const prefix = rsvpsOnly ? 'event-rsvps' : invitesOnly ? 'invite-requests' : 'interested-educators'
+      const prefix = rsvpsOnly ? exportColumns === 'contacts' ? 'event-rsvp-contacts' : 'event-rsvps' : invitesOnly ? 'invite-requests' : 'interested-educators'
       link.href = url; link.download = `${prefix}${dealId ? '-' + dealId : businessId ? '-' + businessId : ''}.csv`
       document.body.appendChild(link)
       link.click(); link.remove()
@@ -311,8 +313,13 @@ export function AdminOfferInterests({ invitesOnly = false, rsvpsOnly = false }: 
         <option value="join_waitlist">Waitlist joined</option>
       </select></label>}
       <button type="button" className="action action-soft" disabled={loading} onClick={() => setRevision(value => value + 1)}>Refresh list</button>
-      <button type="button" className="action action-gold" disabled={loading || exporting || !data?.totals.submissions} onClick={() => void download()}>{exporting ? 'Exporting…' : 'Export CSV'}</button>
+      {rsvpsOnly && <label className="field"><span>CSV contents</span><select value={exportColumns} disabled={exporting} onChange={event => setExportColumns(event.target.value as 'contacts' | 'all')}>
+        <option value="contacts">Names &amp; emails</option>
+        <option value="all">All RSVP details</option>
+      </select></label>}
+      <button type="button" className="action action-gold" disabled={loading || exporting || !data?.totals.submissions} onClick={() => void download()}>{exporting ? 'Exporting…' : rsvpsOnly && exportColumns === 'contacts' ? 'Export names & emails (CSV)' : 'Export CSV'}</button>
     </div>
+    {rsvpsOnly && <p>CSV downloads include every response matching the selected business, event and response type, across all pages. Names &amp; emails includes the RSVP contact email and verified school email.</p>}
     {rsvpsOnly && selectedOffer?.cta_type === 'get_launch_invite' && <div className="notice">This event is collecting invitation requests. An invitation request does not confirm attendance.</div>}
     {error && <div className="notice notice-error" role="alert">{error}</div>}
     {loading ? <p role="status">{rsvpsOnly ? 'Loading event responses…' : 'Loading interested educators…'}</p> : data && <>

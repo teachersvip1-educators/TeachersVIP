@@ -168,9 +168,9 @@ export function registerOfferInterestRoutes(app: FastifyInstance, db: DbPool, re
 
   app.get('/api/admin/offer-interests', async (request, reply) => {
     requireSuperadmin(request)
-    const parsed = z.object({ dealId: z.string().max(100).optional(), businessId: z.string().max(100).optional(), ctaType: z.enum(['join_waitlist', 'rsvp', 'get_launch_invite']).optional(), scope: z.enum(['events']).optional(), page: z.coerce.number().int().min(1).default(1), export: z.enum(['csv']).optional() }).safeParse(request.query)
+    const parsed = z.object({ dealId: z.string().max(100).optional(), businessId: z.string().max(100).optional(), ctaType: z.enum(['join_waitlist', 'rsvp', 'get_launch_invite']).optional(), scope: z.enum(['events']).optional(), page: z.coerce.number().int().min(1).default(1), export: z.enum(['csv']).optional(), columns: z.enum(['all', 'contacts']).default('all') }).safeParse(request.query)
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid interest-list filters.' })
-    const { dealId, businessId, ctaType, scope, page, export: format } = parsed.data
+    const { dealId, businessId, ctaType, scope, page, export: format, columns } = parsed.data
     const filter = dealId || null
     const filters = [filter, businessId || null, ctaType || null]
     // Older event signups can be stored as waitlists. Read their original
@@ -186,6 +186,11 @@ export function registerOfferInterestRoutes(app: FastifyInstance, db: DbPool, re
        ${format ? '' : 'LIMIT 100 OFFSET $4'}`, format ? filters : [...filters, (page - 1) * 100],
     )
     if (format) {
+      if (columns === 'contacts') {
+        const lines = [['Name', 'RSVP contact email', 'Verified school email'].map(csvCell).join(',')]
+        for (const row of submissions.rows) lines.push([row.full_name, row.email, row.verified_school_email || 'Not on file'].map(csvCell).join(','))
+        return reply.header('Content-Disposition', 'attachment; filename="event-contacts.csv"').header('Cache-Control', 'no-store').type('text/csv; charset=utf-8').send('\uFEFF' + lines.join('\r\n'))
+      }
       const lines = [(scope === 'events'
         ? ['Member ID', 'Name', 'RSVP contact email', 'Verified school email', 'Business', 'Event', 'Response', 'Submission date']
         : ['Member ID', 'Name', 'Email', 'Business', 'Event', 'CTA type', 'Submission date'])

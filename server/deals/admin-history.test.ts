@@ -56,6 +56,7 @@ beforeAll(async () => {
         CASE WHEN i=101 THEN 'Archived partner B' ELSE 'Archived partner A' END,
         CASE WHEN i=101 THEN 'Past event B' ELSE 'Original event A' END,'2019-01-15'
       FROM generate_series(0,101) i;
+    UPDATE users SET work_email='responder0@school.example.test' WHERE id=md5('response-0')::uuid;
   `)
   await app.ready()
 }, 60000)
@@ -92,6 +93,26 @@ describe('admin history using PostgreSQL data', () => {
     expect(allTypes.body).toContain('"Waitlist joined"')
     const empty = await get('/api/admin/offer-interests?scope=events&dealId=empty')
     expect(empty.json()).toMatchObject({ submissions: [], totals: { submissions: 0, educators: 0 } })
+  })
+
+  it('exports names and both email identities across all pages while retaining event and response filters', async () => {
+    const csv = await get('/api/admin/offer-interests?scope=events&dealId=a&columns=contacts&export=csv&page=2')
+    expect(csv.statusCode).toBe(200)
+    expect(csv.headers['content-type']).toContain('text/csv')
+    expect(csv.headers['cache-control']).toBe('no-store')
+    const lines = csv.body.replace(/^\uFEFF/, '').split('\r\n')
+    expect(lines).toHaveLength(102)
+    expect(lines[0]).toBe('"Name","RSVP contact email","Verified school email"')
+    expect(lines).toContain('"Saved responder 0","saved0@example.test","responder0@school.example.test"')
+    expect(lines).toContain('"Saved responder 1","saved1@example.test","Not on file"')
+    expect(csv.body).not.toContain('saved101@example.test')
+    const confirmed = await get('/api/admin/offer-interests?scope=events&dealId=a&businessId=a&ctaType=rsvp&columns=contacts&export=csv')
+    expect(confirmed.body.split('\r\n')).toHaveLength(35)
+    expect(confirmed.body).toContain('saved0@example.test')
+    expect(confirmed.body).not.toContain('saved1@example.test')
+    const empty = await get('/api/admin/offer-interests?scope=events&dealId=empty&columns=contacts&export=csv')
+    expect(empty.body.replace(/^\uFEFF/, '')).toBe(lines[0])
+    expect((await get('/api/admin/offer-interests?columns=invalid&export=csv')).statusCode).toBe(400)
   })
 
   it('lists old account-only registrations separately, including verified and unverified members', async () => {
@@ -137,7 +158,7 @@ describe('admin history using PostgreSQL data', () => {
   })
 
   it.each([undefined,'member'])('protects both lists and exports from role %s', async role => {
-    for (const route of ['/api/admin/registrations-without-response','/api/admin/registrations-without-response?export=csv','/api/admin/offer-interests?scope=events','/api/admin/offer-interests?scope=events&export=csv']) {
+    for (const route of ['/api/admin/registrations-without-response','/api/admin/registrations-without-response?export=csv','/api/admin/offer-interests?scope=events','/api/admin/offer-interests?scope=events&export=csv','/api/admin/offer-interests?scope=events&columns=contacts&export=csv']) {
       const result = await app.inject({ method: 'GET', url: route, headers: role ? { 'x-test-role': role } : {} })
       expect(result.statusCode).toBe(role ? 403 : 401)
     }
