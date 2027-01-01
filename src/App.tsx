@@ -6862,11 +6862,11 @@ function AdminOperationsPage({ view }: { view: string }) {
     setVerificationBusy((current) => ({ ...current, [item.id]: true }))
 
     try {
-      await patch(`/admin/verifications/${item.id}`, { action, notes })
+      const result = await patch<{ approvalEmailAccepted: boolean }>(`/admin/verifications/${item.id}`, { action, notes })
 
       setVerificationMessage(
         action === "approve"
-          ? `Educator eligibility approved for ${item.email}. The account is now listed under Educators; any event RSVP is unchanged.`
+          ? `Educator eligibility approved for ${item.email}. ${result.approvalEmailAccepted ? "Approval email queued." : "Approval email could not be sent."} Any event RSVP is unchanged.`
           : `Educator verification for ${item.email} ${
               action === "reject"
                 ? "rejected"

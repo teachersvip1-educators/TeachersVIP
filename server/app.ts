@@ -1533,6 +1533,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
     )
     const client = await db.connect()
     let userId = ""
+    let approvalEmail = ""
     let nextStatus = "manual_review"
     try {
       await client.query("BEGIN")
@@ -1555,6 +1556,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
           { statusCode: 409 },
         )
       userId = verificationCase.user_id
+      approvalEmail = verificationCase.work_email
       nextStatus =
         body.action === "approve"
           ? "verified"
@@ -1617,7 +1619,22 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
       client.release()
     }
     let walletStatus: string | null = null
+    let approvalEmailAccepted = false
     if (nextStatus === "verified") {
+      try {
+        if (!resend) throw new Error("Resend is not configured")
+        const signIn = new URL("/sign-in", config.NODE_ENV === "production" ? "https://teachersvip.net" : config.APP_URL)
+        const { error } = await resend.emails.send({
+          from: config.RESEND_FROM_EMAIL,
+          to: approvalEmail,
+          subject: "Your TeachersVIP educator eligibility has been approved",
+          text: `You're approved! Your TeachersVIP educator membership is now active. Sign in to view your membership card and explore educator offers.\n\n${signIn}`,
+        }, { idempotencyKey: `educator-approval-${id}` })
+        if (error) throw error
+        approvalEmailAccepted = true
+      } catch (error) {
+        app.log.error({ error, userId }, "Educator approval email failed")
+      }
       try {
         walletStatus = (await issuePass2UForUser(userId, id)).status
       } catch (error) {
@@ -1628,7 +1645,7 @@ export function buildApp({ config, db }: { config: Config, db: DbPool }) {
         walletStatus = "failed"
       }
     }
-    return { ok: true, status: nextStatus, walletStatus }
+    return { ok: true, status: nextStatus, walletStatus, approvalEmailAccepted }
   })
 
   app.patch("/api/admin/domains/:id", async (request) => {
